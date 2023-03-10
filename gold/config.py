@@ -9,7 +9,7 @@ class Importer:
     format: str
     date: str
     description: str
-    amount: str
+    amount: Optional[str] = None
     account: Optional[str] = None
     currency: Optional[str] = None
     dayfirst: bool = False

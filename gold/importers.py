@@ -8,6 +8,7 @@ from typing import Optional
 from pathlib import Path
 from . import config
 from . import db
+from . import models
 
 import dateutil.parser
 
@@ -60,7 +61,7 @@ class CSVImporter(Importer):
             header = next(reader)
 
             account_col = header.index(self.config.account) if self.config.account else None
-            amount_col = header.index(self.config.amount)
+            amount_col = header.index(self.config.amount) if self.config.amount else None
             currency_col = header.index(self.config.currency) if self.config.currency else None
             date_col = header.index(self.config.date)
             debit_col = header.index(self.config.debit) if self.config.debit else None
@@ -75,7 +76,7 @@ class CSVImporter(Importer):
                 an = account_name
                 if account_col:
                     an += ":" + row[account_col]
-                account = tx.query(db.Account).lookup(name=an)
+                account = tx.query(models.Account).lookup(name=an)
                 date = dateutil.parser.parse(
                     row[date_col], dayfirst=self.config.dayfirst
                 )
@@ -86,9 +87,9 @@ class CSVImporter(Importer):
                     currency = row[currency_col]
                 else:
                     currency = "GBP"
-                if row[amount_col] in ("", "n/a") and debit_col:
+                if debit_col and row[debit_col] not in ("", "n/a"):
                     amount, currency = parse_value(row[debit_col], currency)
-                    amount = amount.copy_sign(Decimal("-1")) # ensure negative
+                    amount = amount.copy_negate()
                 else:
                     amount, currency = parse_value(row[amount_col], currency)
 
@@ -105,7 +106,7 @@ class CSVImporter(Importer):
                     h.update(b'\x00')
                     key = h.digest()
                 keys.add(key)
-                posting = db.Posting(
+                posting = models.Posting(
                     id=None,
                     key=key,
                     account_id=account.id,

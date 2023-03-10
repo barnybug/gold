@@ -1,9 +1,7 @@
-from datetime import date
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
 import sqlite3
-from typing import NamedTuple, Optional
 
 
 class Connection:
@@ -15,32 +13,38 @@ class Connection:
 
 
 class Query:
-    def __init__(self, cls, tx):
+    def __init__(self, cls, tx, terms, order=None):
         self.cls = cls
         self.tx = tx
+        self.terms = terms
+        self.order = order
 
     def __iter__(self):
         table = self.cls.__name__.lower() + "s"
-        self.tx.cu.execute(f"SELECT * FROM {table}")
+        where = " AND ".join(term[0] for term in self.terms)
+        values = [term[1] for term in self.terms]
+        columns = self.cls._fields
+        sql = f"SELECT {','.join(columns)} FROM {table} WHERE {where}"
+        if self.order:
+            sql += f" ORDER BY {self.order}"
+        self.tx.cu.execute(sql, values)
         for row in self.tx.cu:
             yield self.cls(*row)
-    
+
     def one(self, **kwargs):
-        table = self.cls.__name__.lower() + "s"
-        where = " AND ".join(f"{field} = ?" for field in kwargs)
-        values = list(kwargs.values())
-        row = self.tx.cu.execute(f"SELECT * FROM {table} WHERE {where}", values).fetchone()
-        if row is None:
-            return None
-        return self.cls(*row)
-        
+        for row in self.filter_by(**kwargs):
+            return row
+        return None
+
+    def filter(self, *terms):
+        return Query(self.cls, self.tx, self.terms + list(terms))
+
     def filter_by(self, **kwargs):
-        table = self.cls.__name__.lower() + "s"
-        where = " AND ".join(f"{field} = ?" for field in kwargs)
-        values = list(kwargs.values())
-        self.tx.cu.execute(f"SELECT * FROM {table} WHERE {where}", values)
-        for row in self.tx.cu:
-            yield self.cls(*row)
+        terms = [eq(field, kwargs[field]) for field in kwargs]
+        return self.filter(*terms)
+    
+    def order_by(self, order):
+        return Query(self.cls, self.tx, self.terms, order)
         
     @cache
     def lookup(self, **kwargs):
@@ -49,6 +53,17 @@ class Query:
         
         self.tx.insert(self.cls(id=None, **kwargs))
         return self.cls(id=self.tx.lastrowid, **kwargs)
+    
+def eq(a, b):
+    if b is None:
+        return (f"{a} IS ?", b)
+    return (f"{a} = ?", b)
+
+
+def ne(a, b):
+    if b is None:
+        return (f"{a} IS NOT ?", b)
+    return (f"{a} != ?", b)
 
 
 class Transaction:
@@ -59,10 +74,11 @@ class Transaction:
         self.cu.execute(sql, params)
 
     def query(self, cls):
-        return Query(cls, self)
+        return Query(cls, self, [])
 
     def insert(self, obj):
         self.bulk_insert([obj])
+        self.cu.execute("SELECT last_insert_rowid()")
 
     def bulk_insert(self, objects):
         cls = type(objects[0])
@@ -88,22 +104,6 @@ class Transaction:
     def __exit__(self, exc_type, exc_value, exc_traceback):
         if exc_type is None:
             self.cu.connection.commit()
-
-
-class Posting(NamedTuple):
-    id: Optional[int]
-    key: bytes
-    account_id: int
-    date: date
-    payee: Optional[str]
-    description: Optional[str]
-    amount: Decimal
-    currency: str
-
-
-class Account(NamedTuple):
-    id: int
-    name: str
 
 
 def __init__(self, conn: sqlite3.Connection):
@@ -136,7 +136,8 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE TABLE IF NOT EXISTS postings (
     id INTEGER PRIMARY KEY,
     key,
-    account_id INTEGER,
+    account_id INTEGER NOT NULL,
+    transaction_id INTEGER,
     date,
     payee TEXT,
     description TEXT,

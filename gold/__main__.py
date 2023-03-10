@@ -44,6 +44,7 @@ def update(args):
         else:
             print(f"Not sure how to process '{child}'")
 
+    conn.conn.commit()
     print(f"Imported {total_stats}")
 
 def check(args):
