@@ -10,9 +10,11 @@ class Importer:
     date: str
     description: str
     amount: str
-    payee: Optional[str] = None
+    account: Optional[str] = None
     currency: Optional[str] = None
     dayfirst: bool = False
+    debit: Optional[str] = None
+    payee: Optional[str] = None
 
     def __post_init__(self):
         r = re.escape(self.match).replace("\*", ".+")
@@ -21,8 +23,8 @@ class Importer:
 
 @dataclass
 class Config:
+    importers: list[Importer]
     documents: str = "documents"
-    importers: list[Importer] = None
     default_currency: str = "GBP"
 
     def __post_init__(self):
