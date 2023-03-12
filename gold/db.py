@@ -42,18 +42,19 @@ class Query:
     def filter_by(self, **kwargs):
         terms = [eq(field, kwargs[field]) for field in kwargs]
         return self.filter(*terms)
-    
+
     def order_by(self, order):
         return Query(self.cls, self.tx, self.terms, order)
-        
+
     @cache
     def lookup(self, **kwargs):
         if result := self.one(**kwargs):
             return result
-        
+
         self.tx.insert(self.cls(id=None, **kwargs))
         return self.cls(id=self.tx.lastrowid, **kwargs)
-    
+
+
 def eq(a, b):
     if b is None:
         return (f"{a} IS ?", b)
@@ -64,6 +65,23 @@ def ne(a, b):
     if b is None:
         return (f"{a} IS NOT ?", b)
     return (f"{a} != ?", b)
+
+
+@cache
+def _insert_sql(cls, or_ignore=False):
+    table = cls.__name__.lower() + "s"
+    columns = cls._fields
+    or_ignore = "OR IGNORE" if or_ignore else ""
+    sql = f"INSERT {or_ignore} INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})"
+    return sql
+
+
+@cache
+def _update_sql(cls, columns):
+    table = cls.__name__.lower() + "s"
+    sets = ",".join(f"{c}=?" for c in columns)
+    sql = f"UPDATE {table} SET {sets} WHERE id=?"
+    return sql
 
 
 class Transaction:
@@ -78,14 +96,21 @@ class Transaction:
 
     def insert(self, obj):
         self.bulk_insert([obj])
-        self.cu.execute("SELECT last_insert_rowid()")
+        (rowid,) = self.cu.execute("SELECT last_insert_rowid()").fetchone()
+        return obj._replace(id=rowid)
 
-    def bulk_insert(self, objects):
+    def bulk_insert(self, objects, or_ignore=True):
         cls = type(objects[0])
-        table = cls.__name__.lower() + "s"
-        columns = cls._fields[1:]
-        sql = f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})"
-        self.cu.executemany(sql, [obj[1:] for obj in objects])
+        sql = _insert_sql(cls, or_ignore=or_ignore)
+        self.cu.executemany(sql, [obj for obj in objects])
+
+    def update(self, obj, fields=None):
+        cls = type(obj)
+        if fields is None:
+            fields = cls._fields[1:]
+        sql = _update_sql(cls, tuple(fields))
+        values = [getattr(obj, field) for field in fields] + [obj.id]
+        self.cu.execute(sql, values)
 
     def drop_table(self, name: str):
         self.execute(f"DROP TABLE IF EXISTS {name}")
@@ -109,44 +134,52 @@ class Transaction:
 def __init__(self, conn: sqlite3.Connection):
     self.conn = conn
 
+
 def adapt_decimal(val):
     return str(val)
 
+
 sqlite3.register_adapter(Decimal, adapt_decimal)
+
 
 def clear():
     Path("gold.db").unlink(missing_ok=True)
-    
+
+
 def connect() -> Connection:
     conn = sqlite3.connect("gold.db")
     return Connection(conn)
 
+
 def create_schema(tx: Transaction):
-    tx.cu.executescript("""
+    tx.cu.executescript(
+        """
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     name TEXT
 );
 CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY,
-    key,
-    payee,
-    amount
+    filename TEXT NOT NULL,
+    sha256 TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS postings (
     id INTEGER PRIMARY KEY,
-    key,
+    key TEXT NOT NULL,
     account_id INTEGER NOT NULL,
     transaction_id INTEGER,
     date,
     payee TEXT,
     description TEXT,
     amount TEXT NOT NULL,
-    currency TEXT NOT NULL
+    currency TEXT NOT NULL,
+    cost_amount TEXT NULL,
+    cost_currency TEXT NULL,
+    source_id INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings(key);
-CREATE TABLE IF NOT EXISTS tx (
-    id INTEGER PRIMARY KEY,
-    filename TEXT NOT NULL
-);
-""")
+"""
+    )

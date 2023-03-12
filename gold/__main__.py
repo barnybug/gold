@@ -3,6 +3,7 @@ from pathlib import Path
 
 from . import config
 from . import db
+from . import fetchers
 from . import importers
 from . import reconcile
 
@@ -15,17 +16,19 @@ def update(args):
 
     conn = db.connect()
     with conn.begin() as tx:
-        tx.drop_table("postings")
         db.create_schema(tx)
 
     total_stats = importers.ImportStats()
-    documents = Path(cfg.documents).expanduser()
+    documents = cfg.documents
     print(f"Scanning {documents}...")
     for child in documents.rglob("*"):
         if child.is_dir():
             continue
 
-        account_name = str(child.parent.relative_to(documents)).replace("/", ":")
+        if documents == child.parent:
+            account_name = ""
+        else:
+            account_name = str(child.parent.relative_to(documents)).replace("/", ":")
 
         for importer_config in cfg.importers:
             if importer_config.match.search(str(child)):
@@ -50,9 +53,19 @@ def update(args):
 def check(args):
     reconcile.reconcile()
 
+def fetch(args):
+    cfg = config.load()
+
+    if cfg.truelayer:
+        for key in cfg.truelayer.banks:
+            f = fetchers.truelayer.Fetcher(cfg, key)
+            f.run()
+
 def create_parser():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(required=True)
+    fetch_parser = subparsers.add_parser("fetch")
+    fetch_parser.set_defaults(func=fetch)
     update_parser = subparsers.add_parser("update")
     update_parser.set_defaults(func=update)
     update_parser.add_argument("--purge", action="store_true", help="Clear database first")

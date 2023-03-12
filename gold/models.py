@@ -3,6 +3,11 @@ from decimal import Decimal
 from typing import NamedTuple, Optional
 
 
+class Account(NamedTuple):
+    id: int
+    name: str
+
+
 class Posting(NamedTuple):
     id: Optional[int]
     key: bytes
@@ -12,13 +17,17 @@ class Posting(NamedTuple):
     description: Optional[str]
     amount: Decimal
     currency: str
+    cost_amount: Decimal
+    cost_currency: str
     transaction_id: Optional[int] = None
+    source_id: Optional[int] = None
 
 
-class Account(NamedTuple):
+class Source(NamedTuple):
     id: int
-    name: str
+    filename: str
+    sha256: str
 
 
 class Transaction(NamedTuple):
-    id: int
+    id: Optional[int]
