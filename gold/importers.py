@@ -3,9 +3,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 import hashlib
+import logging
 from typing import Optional
 
 from pathlib import Path
+
+from gold import utils
 from . import config
 from . import db
 from . import models
@@ -67,27 +70,38 @@ class Header:
             candidates = [default.lower()]
         for c in candidates:
             if (i := self.lookup.get(c)) is not None:
+                logging.debug("Column %d: %r -> %s", i, c, candidates[0])
                 return i
         return None
 
-    def required(self, name, candidates, default):
+    def required(self, candidates, default):
         ret = self.optional(candidates, default)
         if ret is None:
-            raise ValueError(f"Column {name} not found ({self.header})")
+            raise ValueError(f"Column {candidates[0]} not found ({self.header})")
         return ret
 
 
-def sha256sum(path: Path):
-    with path.open("rb", buffering=0) as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+FORMATS = ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y%m%d", "%d/%m/%Y"]
+
+
+def parse_timestamp(s: str):
+    for format in FORMATS:
+        try:
+            return datetime.strptime(s, format)
+        except ValueError:
+            pass
+
+    raise ValueError("Unparseable timestamp: %r", s)
 
 
 class CSVImporter(Importer):
     def __init__(self, config: config.Importer):
         self.config = config
 
-    def process(self, path: Path, tx: db.Transaction, base_account: str):
-        sha256 = sha256sum(path)
+    def process(
+        self, path: Path, tx: db.Transaction, base_account: str, tx_lookup: dict
+    ):
+        sha256 = utils.sha256sum(path)
         source = tx.query(models.Source).one(filename=str(path))
         if source is None:
             source = tx.insert(
@@ -96,30 +110,29 @@ class CSVImporter(Importer):
         elif sha256 == source.sha256:
             return ImportStats()
 
-        tx_lookup = {}
-
         with path.open() as f:
             reader = csv.reader(f)
             header = Header(next(reader))
 
             account_col = header.optional(["account"], self.config.account)
             amount_col = header.optional(
-                ["amount", "number", "value"], self.config.amount
+                ["amount", "number", "value", "credit"], self.config.amount
             )
             currency_col = header.optional(["currency"], self.config.currency)
             cost_amount_col = header.optional(["cost_number"], self.config.cost_amount)
             cost_currency_col = header.optional(
                 ["cost_currency"], self.config.cost_currency
             )
-            date_col = header.required(
-                "date", ["date", "transactiondate"], self.config.date
-            )
+            date_col = header.required(["date", "transactiondate"], self.config.date)
             debit_col = header.optional(["debit"], self.config.debit)
             description_col = header.required(
-                "description", ["description", "details"], self.config.description
+                ["description", "details"], self.config.description
             )
             payee_col = header.optional(["payee"], self.config.payee)
-            tx_col = header.optional(["tx"], self.config.transaction)
+            txref_col = header.optional(
+                ["txref", "transaction", "tx"],
+                self.config.transaction,
+            )
 
             rows = 0
             postings = []
@@ -134,11 +147,9 @@ class CSVImporter(Importer):
                 else:
                     raise ValueError("Missing account")
                 account = tx.query(models.Account).lookup(name=account_name)
-                date = dateutil.parser.parse(
-                    row[date_col], dayfirst=self.config.dayfirst
-                )
+                date = parse_timestamp(row[date_col])
                 payee = row[payee_col] if payee_col is not None else None
-                tx_id = row[tx_col] if tx_col is not None else None
+                txref = row[txref_col] if txref_col is not None else None
                 description = row[description_col]
 
                 if currency_col is not None:
@@ -171,11 +182,11 @@ class CSVImporter(Importer):
                 keys.add(key)
 
                 transaction_id = None
-                if tx_id:
-                    transaction_id = tx_lookup.get(tx_id)
+                if txref:
+                    transaction_id = tx_lookup.get(txref)
                     if transaction_id is None:  # create transaction
                         transaction = tx.insert(models.Transaction(id=None))
-                        tx_lookup[tx_id] = transaction_id = transaction.id
+                        tx_lookup[txref] = transaction_id = transaction.id
 
                 posting = models.Posting(
                     id=None,
@@ -189,6 +200,7 @@ class CSVImporter(Importer):
                     cost_amount=cost_amount,
                     cost_currency=cost_currency,
                     transaction_id=transaction_id,
+                    txref=txref,
                     source_id=source.id,
                 )
                 postings.append(posting)

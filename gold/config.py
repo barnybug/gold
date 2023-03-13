@@ -8,7 +8,6 @@ import tomllib
 @dataclass
 class Importer:
     match: re.Pattern
-    format: str
     date: Optional[str] = None
     description: Optional[str] = None
     account: Optional[str] = None
@@ -27,6 +26,11 @@ class Importer:
 
 
 @dataclass
+class Balance:
+    plugins: list[str]
+
+
+@dataclass
 class Truelayer:
     client_id: str
     client_secret: str
@@ -35,12 +39,14 @@ class Truelayer:
 
 @dataclass
 class Config:
+    balance: Balance
     importers: list[Importer]
     truelayer: Truelayer
-    documents: str = "documents"
+    documents: Path = "documents"
     default_currency: str = "GBP"
 
     def __post_init__(self):
+        self.balance = Balance(**self.balance)
         self.documents = Path(self.documents).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
         self.truelayer = Truelayer(**self.truelayer)

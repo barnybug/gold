@@ -123,12 +123,15 @@ class Transaction:
     def rowcount(self):
         return self.cu.rowcount
 
+    def commit(self):
+        self.cu.connection.commit()
+
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_value, exc_traceback):
         if exc_type is None:
-            self.cu.connection.commit()
+            self.commit()
 
 
 def __init__(self, conn: sqlite3.Connection):
@@ -142,12 +145,23 @@ def adapt_decimal(val):
 sqlite3.register_adapter(Decimal, adapt_decimal)
 
 
+def convert_decimal(val):
+    """Convert str to Decimal object."""
+    return Decimal(val.decode("utf-8"))
+
+
+sqlite3.register_converter("decimal", convert_decimal)
+
+
 def clear():
     Path("gold.db").unlink(missing_ok=True)
 
 
 def connect() -> Connection:
-    conn = sqlite3.connect("gold.db")
+    path = Path("gold.db")
+    conn = sqlite3.connect(
+        path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
+    )
     return Connection(conn)
 
 
@@ -171,10 +185,11 @@ CREATE TABLE IF NOT EXISTS postings (
     key TEXT NOT NULL,
     account_id INTEGER NOT NULL,
     transaction_id INTEGER,
-    date,
+    txref TEXT,
+    date timestamp NOT NULL,
     payee TEXT,
     description TEXT,
-    amount TEXT NOT NULL,
+    amount DECIMAL NOT NULL,
     currency TEXT NOT NULL,
     cost_amount TEXT NULL,
     cost_currency TEXT NULL,

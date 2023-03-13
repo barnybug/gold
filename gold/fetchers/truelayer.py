@@ -20,58 +20,13 @@ import dateutil.parser
 import requests
 
 from .. import config
-
-# CONFIG_SUFFIX = '.truelayer.yaml'
-# ACCOUNT_TYPES = ('accounts', 'cards')
-
-
-# def escape_account_component(s: str) -> str:
-#     s = re.sub(r'\W', '', s)
-#     s = s[:1].upper() + s[1:]
-#     return s
+from .. import db
+from .. import models
+from .. import output
 
 
 def format_iso_datetime(timestamp_s: float) -> str:
     return datetime.datetime.utcfromtimestamp(int(timestamp_s)).isoformat()
-
-
-# def currency_to_decimal(currency: float) -> Decimal:
-#     return Decimal(f'{currency:.2f}')
-
-
-# class Importer(importer.ImporterProtocol):
-
-#     def __init__(self, client_id: str, client_secret: str, dedup_window_days: int = 10):
-#         self._client_id = client_id
-#         self._client_secret = client_secret
-#         self._dedup_window_days = dedup_window_days
-
-#     def name(self) -> str:
-#         return 'autobean.truelayer'
-
-#     def identify(self, file: cache._FileMemo) -> bool:
-#         return file.name.endswith(CONFIG_SUFFIX)
-
-#     def extract(self, file: cache._FileMemo, existing_entries: Optional[list[Directive]] = None) -> list[Directive]:
-#         config = _Config(self._client_id, self._client_secret, file)
-#         extractor = _Extractor(config)
-#         return extractor.extract(existing_entries, self._dedup_window_days)
-
-
-# class _Config:
-#     def __init__(self, client_id: str, client_secret: str, file: cache._FileMemo):
-#         self.client_id = client_id
-#         self.client_secret = client_secret
-#         self.data = yaml.safe_load(file.contents()) or {}
-#         self._filename = file.name
-
-#     @property
-#     def name(self) -> str:
-#         return os.path.basename(self._filename).rsplit(CONFIG_SUFFIX, 1)[0]
-
-#     def dump(self) -> None:
-#         with open(self._filename, 'w') as f:
-#             yaml.safe_dump(self.data, f)
 
 
 @dataclass
@@ -84,9 +39,9 @@ class Transaction:
     amount: Decimal
     currency: str
     transaction_id: str
-    provider_transaction_id: str
-    normalised_provider_transaction_id: str
     meta: dict
+    provider_transaction_id: Optional[str] = None
+    normalised_provider_transaction_id: Optional[str] = None
     merchant_name: Optional[str] = None
     running_balance: Optional[Decimal] = None
     running_currency: Optional[str] = None
@@ -97,11 +52,16 @@ class Transaction:
             return self.merchant_name
         if "counter_party_preferred_name" in self.meta:
             return self.meta["counter_party_preferred_name"]
+        if "provider_merchant_name" in self.meta:
+            return self.meta["provider_merchant_name"]
         return None
 
     def __post_init__(self):
-        self.timestamp = dateutil.parser.parse(self.timestamp)
+        self.timestamp = dateutil.parser.parse(self.timestamp).replace(tzinfo=None)
         self.amount = Decimal("%.02f" % self.amount)
+        # Ensure credit cards set sign correctly
+        sign = Decimal("1") if self.transaction_type == "CREDIT" else Decimal("-1")
+        self.amount = self.amount.copy_sign(sign)
         if bal := self.running_balance:
             self.running_balance = Decimal("%.02f" % bal["amount"])
             self.running_currency = bal["currency"]
@@ -125,19 +85,7 @@ class Fetcher:
         with self.state_path.open("w") as f:
             json.dump(self.state, f, indent=2, sort_keys=True)
 
-    HEADER = [
-        "date",
-        "transaction_id",
-        "payee",
-        "description",
-        "amount",
-        "currency",
-        "balance",
-        "balance_currency",
-    ]
-    Handle = namedtuple("Handle", ["file", "writer", "transactions"])
-
-    def run(self):
+    def run(self, tx: db.Transaction):
         self.oauth_manager.get_access_token()
         self._save_state()
 
@@ -148,58 +96,38 @@ class Fetcher:
             if typ not in self.state:
                 continue
 
-            for account_id, account in self.state[typ].items():
-                transactions = self._fetch_transactions(account_id, account, typ, False)
-                transactions += self._fetch_transactions(account_id, account, typ, True)
+            for account_id, cfg in self.state[typ].items():
+                print(f"Fetching {cfg['account']} \"{cfg['name']}\"")
+                transactions = self._fetch_transactions(account_id, cfg, typ, False)
+                transactions += self._fetch_transactions(account_id, cfg, typ, True)
+                print(f"{len(transactions)} transactions")
 
-                handles = {}
-
-                def get_handle(transaction) -> csv.writer:
-                    output = (
-                        self.cfg.documents
-                        / Path(account["account"].replace(":", "/"))
-                        / f"{transaction.timestamp:%Y}.csv"
-                    )
-                    if output not in handles:
-                        output.parent.mkdir(parents=True, exist_ok=True)
-                        f = open(output, "a+")  # open read/write, creating if necessary
-                        f.seek(0)
-                        writer = csv.writer(f)
-                        # read transactions
-                        reader = csv.reader(f)
-                        header = next(reader, None)
-                        if header:
-                            transaction_col = header.index("transaction_id")
-                            tset = {row[transaction_col] for row in reader}
-                        else:
-                            writer.writerow(self.HEADER)
-                            tset = set()
-                        handles[output] = self.Handle(f, writer, tset)
-                    return handles[output]
-
+                out = output.CSVOutput(self.cfg.documents, cfg["account"])
+                account = tx.query(models.Account).lookup(name=cfg["account"])
                 try:
                     transactions.sort(key=lambda t: t.timestamp)
-                    for tx in transactions:
-                        handle = get_handle(tx)
-                        if tx.transaction_id in handle.transactions:
-                            continue
-                        row = [
-                            tx.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
-                            tx.transaction_id,
-                            tx.payee,
-                            tx.description,
-                            str(tx.amount),
-                            tx.currency,
-                        ]
-                        if tx.running_balance:
-                            row += [
-                                str(tx.running_balance),
-                                tx.running_currency,
-                            ]
-                        handle.writer.writerow(row)
+                    for trn in transactions:
+                        posting = models.Posting(
+                            id=None,
+                            key=None,
+                            account_id=account.id,
+                            date=trn.timestamp,
+                            payee=trn.payee,
+                            description=trn.description,
+                            amount=trn.amount,
+                            currency=trn.currency,
+                            cost_amount=None,
+                            cost_currency=None,
+                            transaction_id=None,
+                            txref=trn.transaction_id,
+                            source_id=None,  # set by writer
+                        )
+                        posting = out.write(tx, posting)
+                        if posting:
+                            tx.insert(posting)
+
                 finally:
-                    for h in handles.values():
-                        h.file.close()
+                    out.close()
 
     @property
     def _auth_headers(self) -> dict[str, str]:
@@ -257,7 +185,14 @@ class Fetcher:
             f"Fetched {len(results)} {log_transaction} for account "
             f'{account["name"]} ({account_id}).'
         )
-        return [Transaction(**result) for result in results]
+        transactions = [Transaction(**result) for result in results]
+        # Post filter, as some don't honour the from
+        transactions = [
+            t
+            for t in transactions
+            if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])
+        ]
+        return transactions
 
 
 #     def _fetch_balances(
@@ -576,6 +511,3 @@ class _OAuthManager:
             }
         )
         return f"https://auth.truelayer.com/?{qs}"
-
-
-logging.basicConfig(level=os.getenv("LOG_LEVEL", "WARNING"))

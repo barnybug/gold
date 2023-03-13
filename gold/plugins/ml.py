@@ -1,0 +1,99 @@
+import itertools
+from pathlib import Path
+import joblib
+
+import numpy as np
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import make_pipeline
+from sklearn.feature_extraction.text import CountVectorizer, HashingVectorizer
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import LinearSVC
+
+from .. import db
+from .. import models
+
+
+def transaction(query):
+    rows = query.order_by("transaction_id")
+    for _, group in itertools.groupby(rows, lambda t: t.transaction_id):
+        yield list(group)
+
+
+class Plugin:
+    def __init__(self):
+        self.model_path = Path("classifier.pickle")
+        self.model = None
+
+    def _features(self, posting):
+        text = " ".join([posting.payee or "", posting.description or ""])
+        row = [text, float(posting.amount)]
+        return row
+
+    def load_or_train(self, tx):
+        if self.model_path.exists():
+            self.model = joblib.load(self.model_path)
+            print("Loaded classifier")
+            return
+
+        self.train(tx)
+        self.save_model()
+
+    def save_model(self):
+        if self.model:
+            joblib.dump(self.model, self.model_path)
+
+    def train(self, tx):
+        print("Training classifier...", end="", flush=True)
+        pre = ColumnTransformer(
+            [
+                ("text", CountVectorizer(), 0),
+                ("amount", StandardScaler(), [1]),
+            ]
+        )
+        svc = LinearSVC()
+        model = make_pipeline(pre, svc)
+
+        y = []
+        rows = []
+        query = tx.query(models.Posting).filter(db.ne("transaction_id", None))
+        for postings in transaction(query):
+            if len(postings) != 2:
+                continue
+            row = self._features(postings[0])
+            rows.append(row)
+            accounts = " ".join(str(p.account_id) for p in postings[1:])
+            y.append(accounts)
+
+        model.fit(rows, y)
+        self.model = model
+        print("done")
+
+    def predict(self, tx, posting, account):
+        if self.model is None:
+            self.train(tx)
+
+        row = self._features(posting)
+        (accounts,) = self.model.predict([row])
+        accounts = map(int, accounts.split(" "))
+        postings = []
+        for account_id in accounts:
+            p = models.Posting(
+                id=None,
+                key=None,
+                account_id=account_id,
+                date=posting.date,
+                payee="",
+                description="",
+                amount=-posting.amount,
+                currency=posting.currency,
+                cost_amount=None,
+                cost_currency=None,
+            )
+            postings.append(p)
+        return [postings]
+
+
+def create(tx: db.Transaction):
+    plugin = Plugin()
+    plugin.load_or_train(tx)
+    return plugin

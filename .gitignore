@@ -1,3 +1,4 @@
 documents/
 gold.db
+*.pickle
 *.state
