@@ -1,3 +1,4 @@
+import argparse
 import csv
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,40 +10,11 @@ from typing import Optional
 from pathlib import Path
 
 from gold import utils
-from . import config
-from . import db
-from . import models
-
-import dateutil.parser
-
-
-class Importer:
-    pass
-
-
-@dataclass
-class ImportStats:
-    records: int = 0
-    created: int = 0
-    earliest: Optional[datetime] = None
-    latest: Optional[datetime] = None
-
-    def __add__(self, b) -> "ImportStats":
-        if b.earliest is None or b.latest is None:
-            return self
-        if self.earliest is None or self.latest is None:
-            return b
-        return ImportStats(
-            self.records + b.records,
-            self.created + b.created,
-            min(self.earliest, b.earliest),
-            max(self.latest, b.latest),
-        )
-
-    def __str__(self) -> str:
-        if self.records == 0:
-            return "0 records"
-        return f"{self.created}/{self.records} records ({self.earliest:%Y/%m/%d}-{self.latest:%Y/%m/%d})"
+from .. import config
+from .. import data
+from .. import db
+from .. import models
+from .. import utils
 
 
 def parse_value(s: str, currency: str):
@@ -77,77 +49,71 @@ class Header:
     def required(self, candidates, default):
         ret = self.optional(candidates, default)
         if ret is None:
-            raise ValueError(f"Column {candidates[0]} not found ({self.header})")
+            raise ValueError(f"Column {candidates[0]} not found ({self.columns})")
         return ret
 
 
-FORMATS = ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y%m%d", "%d/%m/%Y"]
+def account_from_path(path: Path, root: Path):
+    if root == path.parent:
+        return ""
+    relpath = path.parent.relative_to(root)
+    return str(relpath).replace("/", ":")
 
 
-def parse_timestamp(s: str):
-    for format in FORMATS:
-        try:
-            return datetime.strptime(s, format)
-        except ValueError:
-            pass
-
-    raise ValueError("Unparseable timestamp: %r", s)
-
-
-class CSVImporter(Importer):
-    def __init__(self, config: config.Importer):
-        self.config = config
+class Importer:
+    def __init__(self, cfg: config.Config):
+        self.cfg = cfg
 
     def process(
-        self, path: Path, tx: db.Transaction, base_account: str, tx_lookup: dict
+        self, tx: db.Transaction, path: Path, args: argparse.Namespace, tx_lookup: str
     ):
-        sha256 = utils.sha256sum(path)
-        source = tx.query(models.Source).one(filename=str(path))
-        if source is None:
-            source = tx.insert(
-                models.Source(id=None, filename=str(path), sha256=sha256)
-            )
-        elif sha256 == source.sha256:
-            return ImportStats()
-
+        importer_config = config.Importer()
+        storage = data.Storage(
+            self.cfg.data,
+        )
         with path.open() as f:
             reader = csv.reader(f)
             header = Header(next(reader))
 
-            account_col = header.optional(["account"], self.config.account)
+            account_col = header.optional(["account"], importer_config.account)
             amount_col = header.optional(
-                ["amount", "number", "value", "credit"], self.config.amount
+                ["amount", "number", "value", "credit"], importer_config.amount
             )
-            currency_col = header.optional(["currency"], self.config.currency)
-            cost_amount_col = header.optional(["cost_number"], self.config.cost_amount)
+            currency_col = header.optional(["currency"], importer_config.currency)
+            cost_amount_col = header.optional(
+                ["cost_number"], importer_config.cost_amount
+            )
             cost_currency_col = header.optional(
-                ["cost_currency"], self.config.cost_currency
+                ["cost_currency"], importer_config.cost_currency
             )
-            date_col = header.required(["date", "transactiondate"], self.config.date)
-            debit_col = header.optional(["debit"], self.config.debit)
+            date_col = header.required(
+                ["date", "transactiondate"], importer_config.date
+            )
+            debit_col = header.optional(["debit"], importer_config.debit)
             description_col = header.required(
-                ["description", "details"], self.config.description
+                ["description", "details"], importer_config.description
             )
-            payee_col = header.optional(["payee"], self.config.payee)
+            payee_col = header.optional(["payee"], importer_config.payee)
             txref_col = header.optional(
                 ["txref", "transaction", "tx"],
-                self.config.transaction,
+                importer_config.transaction,
             )
 
-            rows = 0
+            if debit_col is None and amount_col is None:
+                raise ValueError("Missing debit/credit/amount column")
+
+            stats = utils.ImportStats()
             postings = []
             keys = set()
             for row in reader:
                 if account_col is not None:
                     account_name = row[account_col]
-                    if base_account and not account_name.startswith(base_account):
-                        account_name = "%s:%s" % (base_account, account_name)
-                elif base_account:
-                    account_name = base_account
+                elif args.account:
+                    account_name = args.account
                 else:
                     raise ValueError("Missing account")
                 account = tx.query(models.Account).lookup(name=account_name)
-                date = parse_timestamp(row[date_col])
+                date = utils.parse_timestamp(row[date_col])
                 payee = row[payee_col] if payee_col is not None else None
                 txref = row[txref_col] if txref_col is not None else None
                 description = row[description_col]
@@ -171,16 +137,6 @@ class CSVImporter(Importer):
                 else:
                     cost_amount, cost_currency = None, None
 
-                h = hashlib.new("sha256")
-                for s in (date, account_name, amount, currency):
-                    h.update(str(s).encode("utf-8"))
-                key = h.digest()
-                while key in keys:
-                    # make similar entries unique within a file
-                    h.update(b"\x00")
-                    key = h.digest()
-                keys.add(key)
-
                 transaction_id = None
                 if txref:
                     transaction_id = tx_lookup.get(txref)
@@ -190,7 +146,7 @@ class CSVImporter(Importer):
 
                 posting = models.Posting(
                     id=None,
-                    key=key,
+                    key=None,
                     account_id=account.id,
                     date=date,
                     payee=payee,
@@ -200,20 +156,33 @@ class CSVImporter(Importer):
                     cost_amount=cost_amount,
                     cost_currency=cost_currency,
                     transaction_id=transaction_id,
-                    txref=txref,
-                    source_id=source.id,
+                    source_id=None,
                 )
+                created = storage.write(tx, posting, account, keys)
                 postings.append(posting)
-                rows += 1
+                stats += utils.ImportStats(
+                    1, 1 if created else 0, posting.date, posting.date
+                )
 
-            # update sha on source
-            tx.update(source._replace(sha256=sha256), ["sha256"])
+            # if not postings:
+            #     return ImportStats(0, None, None)
+            # tx.bulk_insert(postings)
+            return stats
 
-            if not postings:
-                return ImportStats(0, None, None)
-            earliest = min(p.date for p in postings)
-            latest = max(p.date for p in postings)
-            tx.bulk_insert(postings)
-            return ImportStats(
-                records=rows, created=tx.rowcount, earliest=earliest, latest=latest
-            )
+    def run(self, conn: db.Connection, args: argparse.Namespace):
+        total_stats = utils.ImportStats()
+        tx_lookup = {}
+
+        files = args.source
+        for path in files:
+            # TODO recurse directories
+            print(f"Importing '{path}'... ", end="", flush=True)
+            with conn.begin() as tx:
+                stats = self.process(tx, Path(path), args, tx_lookup)
+            print(stats)
+            total_stats += stats
+        return total_stats
+
+
+def create(cfg: config.Config):
+    return Importer(cfg)

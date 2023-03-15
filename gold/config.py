@@ -1,13 +1,11 @@
 from dataclasses import dataclass
 from pathlib import Path
-import re
 from typing import Optional
 import tomllib
 
 
 @dataclass
 class Importer:
-    match: re.Pattern
     date: Optional[str] = None
     description: Optional[str] = None
     account: Optional[str] = None
@@ -19,10 +17,6 @@ class Importer:
     payee: Optional[str] = None
     transaction: Optional[str] = None
     dayfirst: bool = False
-
-    def __post_init__(self):
-        r = re.escape(self.match).replace("\*", ".+")
-        self.match = re.compile(r)
 
 
 @dataclass
@@ -43,11 +37,13 @@ class Config:
     importers: list[Importer]
     truelayer: Truelayer
     documents: Path = "documents"
+    data: Path = "data"
     default_currency: str = "GBP"
 
     def __post_init__(self):
         self.balance = Balance(**self.balance)
         self.documents = Path(self.documents).expanduser()
+        self.data = Path(self.data).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
         self.truelayer = Truelayer(**self.truelayer)
 

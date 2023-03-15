@@ -20,7 +20,6 @@ class Posting(NamedTuple):
     cost_amount: Decimal
     cost_currency: str
     transaction_id: Optional[int] = None
-    txref: Optional[str] = None
     source_id: Optional[int] = None
 
 

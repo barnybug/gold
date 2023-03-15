@@ -1,11 +1,11 @@
 import itertools
 from pathlib import Path
+
 import joblib
 
-import numpy as np
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import make_pipeline
-from sklearn.feature_extraction.text import CountVectorizer, HashingVectorizer
+from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 
@@ -32,7 +32,6 @@ class Plugin:
     def load_or_train(self, tx):
         if self.model_path.exists():
             self.model = joblib.load(self.model_path)
-            print("Loaded classifier")
             return
 
         self.train(tx)
@@ -59,6 +58,7 @@ class Plugin:
         for postings in transaction(query):
             if len(postings) != 2:
                 continue
+            postings.sort(key=lambda p: p.amount)
             row = self._features(postings[0])
             rows.append(row)
             accounts = " ".join(str(p.account_id) for p in postings[1:])
@@ -70,7 +70,7 @@ class Plugin:
 
     def predict(self, tx, posting, account):
         if self.model is None:
-            self.train(tx)
+            self.load_or_train(tx)
 
         row = self._features(posting)
         (accounts,) = self.model.predict([row])
@@ -95,5 +95,4 @@ class Plugin:
 
 def create(tx: db.Transaction):
     plugin = Plugin()
-    plugin.load_or_train(tx)
     return plugin

@@ -12,6 +12,10 @@ class Connection:
         return Transaction(self.conn.cursor())
 
 
+class DuplicateKeyError(Exception):
+    pass
+
+
 class Query:
     def __init__(self, cls, tx, terms, order=None):
         self.cls = cls
@@ -21,10 +25,12 @@ class Query:
 
     def __iter__(self):
         table = self.cls.__name__.lower() + "s"
-        where = " AND ".join(term[0] for term in self.terms)
         values = [term[1] for term in self.terms]
         columns = self.cls._fields
-        sql = f"SELECT {','.join(columns)} FROM {table} WHERE {where}"
+        sql = f"SELECT {','.join(columns)} FROM {table}"
+        if self.terms:
+            where = " AND ".join(term[0] for term in self.terms)
+            sql += f" WHERE {where}"
         if self.order:
             sql += f" ORDER BY {self.order}"
         self.tx.cu.execute(sql, values)
@@ -94,8 +100,11 @@ class Transaction:
     def query(self, cls):
         return Query(cls, self, [])
 
-    def insert(self, obj):
-        self.bulk_insert([obj])
+    def insert(self, obj, or_ignore=False):
+        try:
+            self.bulk_insert([obj], or_ignore)
+        except sqlite3.IntegrityError as ex:
+            raise DuplicateKeyError(*ex.args)
         (rowid,) = self.cu.execute("SELECT last_insert_rowid()").fetchone()
         return obj._replace(id=rowid)
 
@@ -139,26 +148,28 @@ def __init__(self, conn: sqlite3.Connection):
 
 
 def adapt_decimal(val):
-    return str(val)
+    """Convert from Decimal to integer str for DB"""
+    return str(val * 100)
 
 
 sqlite3.register_adapter(Decimal, adapt_decimal)
 
 
 def convert_decimal(val):
-    """Convert str to Decimal object."""
-    return Decimal(val.decode("utf-8"))
+    """Convert from db to Decimal object."""
+    return Decimal(val.decode("utf-8")) / 100
 
 
-sqlite3.register_converter("decimal", convert_decimal)
+sqlite3.register_converter("DECIMALINT", convert_decimal)
 
 
 def clear():
     Path("gold.db").unlink(missing_ok=True)
 
 
-def connect() -> Connection:
-    path = Path("gold.db")
+def connect(path: Path = None) -> Connection:
+    if path is None:
+        path = Path("gold.db")
     conn = sqlite3.connect(
         path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
     )
@@ -185,16 +196,21 @@ CREATE TABLE IF NOT EXISTS postings (
     key TEXT NOT NULL,
     account_id INTEGER NOT NULL,
     transaction_id INTEGER,
-    txref TEXT,
     date timestamp NOT NULL,
     payee TEXT,
     description TEXT,
-    amount DECIMAL NOT NULL,
+    amount DECIMALINT NOT NULL,
     currency TEXT NOT NULL,
     cost_amount TEXT NULL,
     cost_currency TEXT NULL,
-    source_id INTEGER NOT NULL
+    source_id INTEGER NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings(key);
+
+CREATE VIEW IF NOT EXISTS pa AS
+  SELECT p.id, p.date, p.payee, p.description, p.amount, p.currency, p.transaction_id, a.name as account_name
+    FROM postings p
+    JOIN accounts a
+  ON p.account_id=a.id;
 """
     )

@@ -1,4 +1,5 @@
 documents/
+data/
 gold.db
 *.pickle
 *.state

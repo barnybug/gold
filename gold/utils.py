@@ -1,6 +1,9 @@
+from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 from pathlib import Path
 import readline
+from typing import Optional
 
 
 def input_with_prefill(prompt, text):
@@ -17,3 +20,51 @@ def input_with_prefill(prompt, text):
 def sha256sum(path: Path):
     with path.open("rb", buffering=0) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+FORMATS = [
+    "%Y-%m-%dT%H:%M:%S.%f%z",
+    "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d",
+    "%Y%m%d",
+    "%d/%m/%Y",
+]
+
+
+def parse_timestamp(s: str, normalize: bool = True) -> datetime:
+    for format in FORMATS:
+        try:
+            ret = datetime.strptime(s, format)
+            if not normalize:
+                return ret
+            return ret.astimezone(None).replace(tzinfo=None, microsecond=0)
+        except ValueError:
+            pass
+
+    raise ValueError("Unparseable timestamp: %r" % s)
+
+
+@dataclass
+class ImportStats:
+    records: int = 0
+    created: int = 0
+    earliest: Optional[datetime] = None
+    latest: Optional[datetime] = None
+
+    def __add__(self, b) -> "ImportStats":
+        if b.earliest is None or b.latest is None:
+            return self
+        if self.earliest is None or self.latest is None:
+            return b
+        return ImportStats(
+            self.records + b.records,
+            self.created + b.created,
+            min(self.earliest, b.earliest),
+            max(self.latest, b.latest),
+        )
+
+    def __str__(self) -> str:
+        if self.records == 0:
+            return "0 records"
+        return f"{self.created}/{self.records} records ({self.earliest:%Y/%m/%d}-{self.latest:%Y/%m/%d})"

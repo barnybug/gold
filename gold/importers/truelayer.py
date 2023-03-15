@@ -1,14 +1,12 @@
-import csv
-from collections import namedtuple
+import argparse
 import datetime
 from dataclasses import dataclass
 from decimal import Decimal
+import hashlib
 import http.server
 import json
 import logging
-import os
 from pathlib import Path
-import re
 import time
 import secrets
 import sys
@@ -16,13 +14,13 @@ from typing import Any, Optional
 import urllib.parse
 import webbrowser
 
-import dateutil.parser
 import requests
 
 from .. import config
+from .. import data
 from .. import db
 from .. import models
-from .. import output
+from .. import utils
 
 
 def format_iso_datetime(timestamp_s: float) -> str:
@@ -57,7 +55,7 @@ class Transaction:
         return None
 
     def __post_init__(self):
-        self.timestamp = dateutil.parser.parse(self.timestamp).replace(tzinfo=None)
+        self.timestamp = utils.parse_timestamp(self.timestamp)
         self.amount = Decimal("%.02f" % self.amount)
         # Ensure credit cards set sign correctly
         sign = Decimal("1") if self.transaction_type == "CREDIT" else Decimal("-1")
@@ -67,7 +65,20 @@ class Transaction:
             self.running_currency = bal["currency"]
 
 
-class Fetcher:
+class Importer:
+    def __init__(self, cfg: config.Config):
+        self.cfg = cfg
+
+    def run(self, conn: db.Connection, args: argparse.Namespace):
+        stats = utils.ImportStats()
+        for key in args.source:
+            source = Source(self.cfg, key)
+            with conn.begin() as tx:
+                stats += source.process(tx)
+        return stats
+
+
+class Source:
     def __init__(self, cfg: config.Config, key: str):
         self.cfg = cfg
         self.state_path = Path(f"truelayer.{key}.state")
@@ -85,10 +96,11 @@ class Fetcher:
         with self.state_path.open("w") as f:
             json.dump(self.state, f, indent=2, sort_keys=True)
 
-    def run(self, tx: db.Transaction):
+    def process(self, tx: db.Transaction):
         self.oauth_manager.get_access_token()
         self._save_state()
 
+        stats = utils.ImportStats()
         if not ("accounts" in self.state or "cards" in self.state):
             self._update_accounts()
 
@@ -97,14 +109,12 @@ class Fetcher:
                 continue
 
             for account_id, cfg in self.state[typ].items():
+                keys = set()
                 print(f"Fetching {cfg['account']} \"{cfg['name']}\"")
                 transactions = self._fetch_transactions(account_id, cfg, typ, False)
                 transactions += self._fetch_transactions(account_id, cfg, typ, True)
-                print(f"{len(transactions)} transactions")
-
-                out = output.CSVOutput(self.cfg.documents, cfg["account"])
-                account = tx.query(models.Account).lookup(name=cfg["account"])
-                try:
+                with data.Storage(self.cfg.data) as storage:
+                    account = tx.query(models.Account).lookup(name=cfg["account"])
                     transactions.sort(key=lambda t: t.timestamp)
                     for trn in transactions:
                         posting = models.Posting(
@@ -119,15 +129,13 @@ class Fetcher:
                             cost_amount=None,
                             cost_currency=None,
                             transaction_id=None,
-                            txref=trn.transaction_id,
-                            source_id=None,  # set by writer
                         )
-                        posting = out.write(tx, posting)
-                        if posting:
-                            tx.insert(posting)
+                        created = storage.write(tx, posting, account, keys)
+                        stats += utils.ImportStats(
+                            1, 1 if created else 0, posting.date, posting.date
+                        )
 
-                finally:
-                    out.close()
+        return stats
 
     @property
     def _auth_headers(self) -> dict[str, str]:
@@ -511,3 +519,7 @@ class _OAuthManager:
             }
         )
         return f"https://auth.truelayer.com/?{qs}"
+
+
+def create(cfg: config.Config):
+    return Importer(cfg)
