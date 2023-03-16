@@ -5,6 +5,31 @@ from gold import db
 from gold import models
 
 
+def test_adapt_decimal():
+    assert db.adapt_decimal(Decimal("0.01")) == "1"
+    assert db.adapt_decimal(Decimal("0.12")) == "12"
+    assert db.adapt_decimal(Decimal("1.00")) == "100"
+    assert db.adapt_decimal(Decimal("1.20")) == "120"
+    assert db.adapt_decimal(Decimal("1.23")) == "123"
+    assert db.adapt_decimal(Decimal("10.00")) == "1000"
+    assert db.adapt_decimal(Decimal("12.34")) == "1234"
+
+    assert db.adapt_decimal(Decimal("123")) == "12300"
+    assert db.adapt_decimal(Decimal("123.0")) == "12300"
+    assert db.adapt_decimal(Decimal("123.00")) == "12300"
+
+    assert db.adapt_decimal(Decimal("3967.949985")) == "396795"
+
+
+def test_convert_decimal():
+    assert db.convert_decimal(b"1") == Decimal("0.01")
+    assert db.convert_decimal(b"12") == Decimal("0.12")
+    assert db.convert_decimal(b"100") == Decimal("1.00")
+    assert db.convert_decimal(b"120") == Decimal("1.20")
+    assert db.convert_decimal(b"1000") == Decimal("10.00")
+    assert db.convert_decimal(b"1234") == Decimal("12.34")
+
+
 def test_amount(tmp_db: db.Connection):
     with tmp_db.begin() as tx:
         account = tx.query(models.Account).lookup(name="Assets:Test")
@@ -17,7 +42,7 @@ def test_amount(tmp_db: db.Connection):
             description="Description",
             amount=Decimal("1.99"),
             currency="GBP",
-            cost_amount=Decimal("3.5953"),
+            cost_amount=Decimal("3.59"),
             cost_currency="GBP",
             transaction_id=None,
             source_id=None,

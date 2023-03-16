@@ -172,7 +172,7 @@ def __init__(self, conn: sqlite3.Connection):
 
 def adapt_decimal(val):
     """Convert from Decimal to integer str for DB"""
-    return str(val * Decimal("1e2"))
+    return str((val * 100).quantize(0))
 
 
 sqlite3.register_adapter(Decimal, adapt_decimal)
