@@ -3,6 +3,8 @@ from functools import cache
 from pathlib import Path
 import sqlite3
 
+from gold import config
+
 
 class Connection:
     def __init__(self, conn: sqlite3.Connection):
@@ -11,6 +13,8 @@ class Connection:
     def begin(self):
         return Transaction(self.conn.cursor())
 
+class MissingRecord(Exception):
+    pass
 
 class DuplicateKeyError(Exception):
     pass
@@ -38,6 +42,11 @@ class Query:
             yield self.cls(*row)
 
     def one(self, **kwargs):
+        if result := self.first(**kwargs):
+            return result
+        raise MissingRecord(f"No {self.cls.__name__} record for {kwargs!r}")
+
+    def first(self, **kwargs):
         for row in self.filter_by(**kwargs):
             return row
         return None
@@ -54,7 +63,7 @@ class Query:
 
     @cache
     def lookup(self, **kwargs):
-        if result := self.one(**kwargs):
+        if result := self.first(**kwargs):
             return result
 
         self.tx.insert(self.cls(id=None, **kwargs))
@@ -109,6 +118,8 @@ class Transaction:
         return obj._replace(id=rowid)
 
     def bulk_insert(self, objects, or_ignore=True):
+        if len(objects) == 0:
+            return
         cls = type(objects[0])
         sql = _insert_sql(cls, or_ignore=or_ignore)
         self.cu.executemany(sql, [obj for obj in objects])
@@ -163,15 +174,14 @@ def convert_decimal(val):
 sqlite3.register_converter("DECIMALINT", convert_decimal)
 
 
-def clear():
-    Path("gold.db").unlink(missing_ok=True)
+def clear(path: Path):
+    (path / "gold.db").unlink(missing_ok=True)
 
 
-def connect(path: Path = None) -> Connection:
-    if path is None:
-        path = Path("gold.db")
+def connect(path: Path) -> Connection:
+    db_path = path / "gold.db"
     conn = sqlite3.connect(
-        path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
+        db_path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
     )
     return Connection(conn)
 
@@ -193,10 +203,10 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 CREATE TABLE IF NOT EXISTS postings (
     id INTEGER PRIMARY KEY,
+    timestamp timestamp NOT NULL,
     key TEXT NOT NULL,
     account_id INTEGER NOT NULL,
     transaction_id INTEGER,
-    date timestamp NOT NULL,
     payee TEXT,
     description TEXT,
     amount DECIMALINT NOT NULL,
@@ -208,7 +218,7 @@ CREATE TABLE IF NOT EXISTS postings (
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings(key);
 
 CREATE VIEW IF NOT EXISTS pa AS
-  SELECT p.id, p.date, p.payee, p.description, p.amount, p.currency, p.transaction_id, a.name as account_name
+  SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.transaction_id, a.name as account_name
     FROM postings p
     JOIN accounts a
   ON p.account_id=a.id;

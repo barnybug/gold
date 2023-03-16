@@ -74,14 +74,17 @@ class Plugin:
 
         row = self._features(posting)
         (accounts,) = self.model.predict([row])
-        accounts = map(int, accounts.split(" "))
+        accounts = [int(a) for a in accounts.split(" ")]
+        if accounts == [posting.account_id]:
+            # Don't predict circular transactions
+            return []
         postings = []
         for account_id in accounts:
             p = models.Posting(
                 id=None,
                 key=None,
                 account_id=account_id,
-                date=posting.date,
+                timestamp=posting.timestamp,
                 payee="",
                 description="",
                 amount=-posting.amount,

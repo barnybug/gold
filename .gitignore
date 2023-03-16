@@ -1,5 +1,5 @@
 documents/
 data/
-gold.db
+data.backup/
 *.pickle
 *.state

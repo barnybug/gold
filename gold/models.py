@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import datetime
 from decimal import Decimal
 from typing import NamedTuple, Optional
 
@@ -10,15 +10,15 @@ class Account(NamedTuple):
 
 class Posting(NamedTuple):
     id: Optional[int]
+    timestamp: datetime
     key: bytes
     account_id: int
-    date: date
     payee: Optional[str]
     description: Optional[str]
     amount: Decimal
     currency: str
-    cost_amount: Decimal
-    cost_currency: str
+    cost_amount: Optional[Decimal]
+    cost_currency: Optional[str]
     transaction_id: Optional[int] = None
     source_id: Optional[int] = None
 

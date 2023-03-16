@@ -68,9 +68,7 @@ class Importer:
         self, tx: db.Transaction, path: Path, args: argparse.Namespace, tx_lookup: str
     ):
         importer_config = config.Importer()
-        storage = data.Storage(
-            self.cfg.data,
-        )
+        journal = data.Journal.open(self.cfg)
         with path.open() as f:
             reader = csv.reader(f)
             header = Header(next(reader))
@@ -102,9 +100,7 @@ class Importer:
             if debit_col is None and amount_col is None:
                 raise ValueError("Missing debit/credit/amount column")
 
-            stats = utils.ImportStats()
-            postings = []
-            keys = set()
+            entries = []
             for row in reader:
                 if account_col is not None:
                     account_name = row[account_col]
@@ -112,7 +108,6 @@ class Importer:
                     account_name = args.account
                 else:
                     raise ValueError("Missing account")
-                account = tx.query(models.Account).lookup(name=account_name)
                 date = utils.parse_timestamp(row[date_col])
                 payee = row[payee_col] if payee_col is not None else None
                 txref = row[txref_col] if txref_col is not None else None
@@ -137,37 +132,29 @@ class Importer:
                 else:
                     cost_amount, cost_currency = None, None
 
-                transaction_id = None
-                if txref:
-                    transaction_id = tx_lookup.get(txref)
-                    if transaction_id is None:  # create transaction
-                        transaction = tx.insert(models.Transaction(id=None))
-                        tx_lookup[txref] = transaction_id = transaction.id
-
                 posting = models.Posting(
                     id=None,
                     key=None,
-                    account_id=account.id,
-                    date=date,
+                    account_id=None,
+                    timestamp=date,
                     payee=payee,
                     description=description,
                     amount=amount,
                     currency=currency,
                     cost_amount=cost_amount,
                     cost_currency=cost_currency,
-                    transaction_id=transaction_id,
+                    transaction_id=None,
                     source_id=None,
                 )
-                created = storage.write(tx, posting, account, keys)
-                postings.append(posting)
-                stats += utils.ImportStats(
-                    1, 1 if created else 0, posting.date, posting.date
-                )
+                entries.append(data.AddPostingEntry(posting, account_name, txref))
 
-            # if not postings:
-            #     return ImportStats(0, None, None)
-            # tx.bulk_insert(postings)
-            return stats
+            created = journal.log(
+                tx,
+                entries,
+                description=f"Import of {path}",
+                source={"csv": str(path)},
+            )
+            return utils.ImportStats.postings([e.posting for e in entries], created)
 
     def run(self, conn: db.Connection, args: argparse.Namespace):
         total_stats = utils.ImportStats()
@@ -179,7 +166,6 @@ class Importer:
             print(f"Importing '{path}'... ", end="", flush=True)
             with conn.begin() as tx:
                 stats = self.process(tx, Path(path), args, tx_lookup)
-            print(stats)
             total_stats += stats
         return total_stats
 

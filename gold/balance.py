@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 import json
 import logging
+from typing import Optional
 
 from . import config
 from . import data
@@ -21,7 +22,7 @@ def pairings(tx: db.Transaction):
     ret = []
     unmatched = []
     for posting in (
-        tx.query(models.Posting).filter_by(transaction_id=None).order_by("date")
+        tx.query(models.Posting).filter_by(transaction_id=None).order_by("timestamp")
     ):
         matched = False
         for other in reversed(unmatched[-100:]):
@@ -45,96 +46,124 @@ def load_plugin(name, tx):
     mod = __import__("gold.plugins.%s" % name, fromlist=["gold.plugins"])
     return mod.create(tx)
 
+def pairings(posting: models.Posting, others: list[models.Posting]):
+    for other in others:
+        if (
+            Decimal(other.amount) == Decimal(posting.amount).copy_negate()
+            and other.currency == posting.currency
+        ):
+            yield other
 
-def proposals(cfg: config.Config, tx: db.Transaction):
-    proposed, unmatched = pairings(tx)
-    if unmatched:
+def suggest_proposals(cfg: config.Config, tx: db.Transaction):
+    seen = set()
+    while True:
+        pending = list(tx.query(models.Posting).filter_by(transaction_id=None).order_by("timestamp"))
+        pending = [p for p in pending if p.id not in seen]
+        if not pending:
+            return
+        proposals = []
+        posting = pending[0]
+        seen.add(posting.id)
+
+        # Pairings
+        for other in pairings(posting, pending[1:]):
+            proposals.append(Proposal("pairing", [posting, other]))
+
+        # ML suggestions
         plugins = [load_plugin(name, tx) for name in cfg.balance.plugins]
-        for posting in unmatched:
-            account = tx.query(models.Account).lookup(id=posting.account_id)
-            for plugin in plugins:
-                for prediction in plugin.predict(tx, posting, account):
-                    proposed.append(Proposal("create", [posting] + prediction))
+        account = tx.query(models.Account).one(id=posting.account_id)
+        for plugin in plugins:
+            for prediction in plugin.predict(tx, posting, account):
+                proposals.append(Proposal("create", [posting] + prediction))
 
-    return proposed
+        # Last option completely manual transaction (ie no account guessed)
+        proposals.append(Proposal("create", [posting, balancing_posting(posting, None)]))
+
+        yield proposals
 
 
 def balance():
     cfg = config.load()
-    conn = db.connect()
+    conn = db.connect(cfg.data)
     with conn.begin() as tx:
-        proposed = proposals(cfg, tx)
-        if not proposed:
-            print("Nothing to do")
-            return
-
-        proposed.sort(key=lambda pr: min(p.date for p in pr.postings))
-
         def display(postings):
             for p in postings:
-                account = tx.query(models.Account).lookup(id=p.account_id)
+                account_name = tx.query(models.Account).one(id=p.account_id).name if p.account_id else "?"
                 symbol = "+" if p.id is None else "<" if p.amount < 0 else ">"
                 print(
                     "%s %s %-20s %-20s %-35s %s %8.02f"
                     % (
                         symbol,
-                        p.date,
+                        p.timestamp,
                         (p.payee or "")[:20],
                         (p.description or "")[:20],
-                        account.name,
+                        account_name,
                         p.currency,
                         p.amount,
                     )
                 )
 
-        storage = data.Storage(cfg.data)
-        for proposal in proposed:
-            p1 = proposal.postings[0]
-            p2 = proposal.postings[1]
-            display(proposal.postings)
-            if proposal.kind == "create":
-                account = tx.query(models.Account).lookup(id=p2.account_id)
-                answer = utils.input_with_prefill("CREATE balancing posting? ", "yes")
-                if answer == "edit":
-                    account = prompt_account(tx, "balance in account? ", account)
-                elif answer != "yes":
-                    account = None
-                if account:
-                    posting = balancing_posting(p1, account)
-                    link_postings(storage, tx, [p1, posting])
-                    tx.commit()
-                else:
-                    print("Skipped")
-            elif proposal.kind == "pairing":
-                if (
-                    utils.input_with_prefill("PAIR the matching postings? ", "yes")
-                    == "yes"
-                ):
-                    link_postings(storage, tx, proposal.postings)
-                    tx.commit()
-                else:
-                    print("Skipped")
-            print()
+        journal = data.Journal.open(cfg)
+        for proposals in suggest_proposals(cfg, tx):
+            # proposed.sort(key=lambda pr: min(p.timestamp for p in pr.postings))
+            for proposal in proposals:
+                p1 = proposal.postings[0]
+                p2 = proposal.postings[1]
+                display(proposal.postings)
+                if proposal.kind == "create":
+                    account = prompt_account(tx, "CREATE balancing posting to account? ", p2.account_id)
+                    if account:
+                        p2 = p2._replace(account_id=account.id)
+                        entries = [
+                            data.AddPostingEntry(p2, account.name, "yes"),
+                            data.UpdateTransactionEntry(p1.key, "yes"),
+                        ]
+                        journal.log(
+                            tx,
+                            entries,
+                            description=f"Balancing {p1.description!r} {p1.currency}{p1.amount}",
+                            source={"manual": "balancing"},
+                        )
+                        break
+                    else:
+                        print("Skipped")
+                elif proposal.kind == "pairing":
+                    if (
+                        utils.input_with_prefill("PAIR the matching postings? ", "yes")
+                        == "yes"
+                    ):
+                        entries = [
+                            data.UpdateTransactionEntry(p.key, "yes") for p in proposal.postings
+                        ]
+                        journal.log(
+                            tx,
+                            entries,
+                            f"Pair {p1.description!r} {p1.currency} {p1.amount}, {p2.description!r} {p2.currency} {p2.amount}",
+                            source={"manual": "pairing"},
+                        )
+                        break
+                    else:
+                        print("Skipped")
+                print()
 
 
-def prompt_account(tx: db.Transaction, prompt: str, account: models.Account):
+def prompt_account(tx: db.Transaction, prompt: str, account_id: Optional[int]):
+    answer = tx.query(models.Account).one(id=account_id).name if account_id else ""
     while True:
-        answer = utils.input_with_prefill(prompt, account.name)
+        answer = utils.input_with_prefill(prompt, answer)
         if not answer:
             return None
-        if answer == account.name:
-            return account
         account = tx.query(models.Account).one(name=answer)
         if account:
             return account
 
 
-def balancing_posting(posting: models.Posting, account: models.Account):
+def balancing_posting(posting: models.Posting, account: Optional[models.Account]):
     return models.Posting(
         id=None,
         key=None,
-        account_id=account.id,
-        date=posting.date,
+        account_id=account.id if account else None,
+        timestamp=posting.timestamp,
         payee=posting.payee,
         description=posting.description,
         amount=-posting.amount,
@@ -144,24 +173,3 @@ def balancing_posting(posting: models.Posting, account: models.Account):
         transaction_id=None,
         source_id=None,
     )
-
-
-def link_postings(
-    storage: data.Storage, tx: db.Transaction, postings: list[models.Posting]
-):
-    # create db transaction
-    transaction = tx.insert(models.Transaction(id=None))
-
-    # create/update records in db
-    for posting in postings:
-        posting = posting._replace(transaction_id=transaction.id)
-        account = tx.query(models.Account).lookup(id=posting.account_id)
-        if posting.id is None:
-            storage.write(
-                tx,
-                posting,
-                account,
-                set(),
-            )
-        else:
-            storage.update(tx, posting, account)

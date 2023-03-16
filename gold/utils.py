@@ -52,6 +52,14 @@ class ImportStats:
     earliest: Optional[datetime] = None
     latest: Optional[datetime] = None
 
+    @staticmethod
+    def postings(postings, created: int):
+        if not postings:
+            return ImportStats()
+        earliest = min(p.timestamp for p in postings)
+        latest = max(p.timestamp for p in postings)
+        return ImportStats(len(postings), created, earliest, latest)
+
     def __add__(self, b) -> "ImportStats":
         if b.earliest is None or b.latest is None:
             return self

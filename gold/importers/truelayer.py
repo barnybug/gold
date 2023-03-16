@@ -81,6 +81,7 @@ class Importer:
 class Source:
     def __init__(self, cfg: config.Config, key: str):
         self.cfg = cfg
+        self.key = key
         self.state_path = Path(f"truelayer.{key}.state")
         if self.state_path.exists():
             self._load_state()
@@ -100,42 +101,48 @@ class Source:
         self.oauth_manager.get_access_token()
         self._save_state()
 
-        stats = utils.ImportStats()
         if not ("accounts" in self.state or "cards" in self.state):
             self._update_accounts()
 
+        entries = []
         for typ in ("accounts", "cards"):
             if typ not in self.state:
                 continue
 
             for account_id, cfg in self.state[typ].items():
-                keys = set()
                 print(f"Fetching {cfg['account']} \"{cfg['name']}\"")
                 transactions = self._fetch_transactions(account_id, cfg, typ, False)
                 transactions += self._fetch_transactions(account_id, cfg, typ, True)
-                with data.Storage(self.cfg.data) as storage:
-                    account = tx.query(models.Account).lookup(name=cfg["account"])
-                    transactions.sort(key=lambda t: t.timestamp)
-                    for trn in transactions:
-                        posting = models.Posting(
-                            id=None,
-                            key=None,
-                            account_id=account.id,
-                            date=trn.timestamp,
-                            payee=trn.payee,
-                            description=trn.description,
-                            amount=trn.amount,
-                            currency=trn.currency,
-                            cost_amount=None,
-                            cost_currency=None,
-                            transaction_id=None,
-                        )
-                        created = storage.write(tx, posting, account, keys)
-                        stats += utils.ImportStats(
-                            1, 1 if created else 0, posting.date, posting.date
-                        )
 
-        return stats
+                journal = data.Journal.open(self.cfg)
+                transactions.sort(key=lambda t: t.timestamp)
+                for trn in transactions:
+                    posting = models.Posting(
+                        id=None,
+                        key=None,
+                        account_id=None,
+                        timestamp=trn.timestamp,
+                        payee=trn.payee,
+                        description=trn.description,
+                        amount=trn.amount,
+                        currency=trn.currency,
+                        cost_amount=None,
+                        cost_currency=None,
+                        transaction_id=None,
+                    )
+                    entry = data.AddPostingEntry(posting, cfg["account"], None)
+                    entries.append(entry)
+
+        if not entries:
+            return utils.ImportStats()
+
+        created = journal.log(
+            tx,
+            entries,
+            description=f"Truelayer fetch for {self.key}",
+            source={"truelayer": self.key},
+        )
+        return utils.ImportStats.postings([e.posting for e in entries], created)
 
     @property
     def _auth_headers(self) -> dict[str, str]:
