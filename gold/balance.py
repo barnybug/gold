@@ -46,6 +46,7 @@ def load_plugin(name, tx):
     mod = __import__("gold.plugins.%s" % name, fromlist=["gold.plugins"])
     return mod.create(tx)
 
+
 def pairings(posting: models.Posting, others: list[models.Posting]):
     for other in others:
         if (
@@ -54,10 +55,15 @@ def pairings(posting: models.Posting, others: list[models.Posting]):
         ):
             yield other
 
+
 def suggest_proposals(cfg: config.Config, tx: db.Transaction):
     seen = set()
     while True:
-        pending = list(tx.query(models.Posting).filter_by(transaction_id=None).order_by("timestamp"))
+        pending = list(
+            tx.query(models.Posting)
+            .filter_by(transaction_id=None)
+            .order_by("timestamp")
+        )
         pending = [p for p in pending if p.id not in seen]
         if not pending:
             return
@@ -77,7 +83,9 @@ def suggest_proposals(cfg: config.Config, tx: db.Transaction):
                 proposals.append(Proposal("create", [posting] + prediction))
 
         # Last option completely manual transaction (ie no account guessed)
-        proposals.append(Proposal("create", [posting, balancing_posting(posting, None)]))
+        proposals.append(
+            Proposal("create", [posting, balancing_posting(posting, None)])
+        )
 
         yield proposals
 
@@ -86,9 +94,14 @@ def balance():
     cfg = config.load()
     conn = db.connect(cfg.data)
     with conn.begin() as tx:
+
         def display(postings):
             for p in postings:
-                account_name = tx.query(models.Account).one(id=p.account_id).name if p.account_id else "?"
+                account_name = (
+                    tx.query(models.Account).one(id=p.account_id).name
+                    if p.account_id
+                    else "?"
+                )
                 symbol = "+" if p.id is None else "<" if p.amount < 0 else ">"
                 print(
                     "%s %s %-20s %-20s %-35s %s %8.02f"
@@ -111,7 +124,9 @@ def balance():
                 p2 = proposal.postings[1]
                 display(proposal.postings)
                 if proposal.kind == "create":
-                    account = prompt_account(tx, "CREATE balancing posting to account? ", p2.account_id)
+                    account = prompt_account(
+                        tx, "CREATE balancing posting to account? ", p2.account_id
+                    )
                     if account:
                         p2 = p2._replace(account_id=account.id)
                         entries = [
@@ -133,7 +148,8 @@ def balance():
                         == "yes"
                     ):
                         entries = [
-                            data.UpdateTransactionEntry(p.key, "yes") for p in proposal.postings
+                            data.UpdateTransactionEntry(p.key, "yes")
+                            for p in proposal.postings
                         ]
                         journal.log(
                             tx,
@@ -153,7 +169,7 @@ def prompt_account(tx: db.Transaction, prompt: str, account_id: Optional[int]):
         answer = utils.input_with_prefill(prompt, answer)
         if not answer:
             return None
-        account = tx.query(models.Account).one(name=answer)
+        account = tx.query(models.Account).first(name=answer)
         if account:
             return account
 

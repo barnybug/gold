@@ -119,17 +119,17 @@ class Journal:
             timestamp=datetime.utcnow(),
         )
         return self.write(log, tx)
-    
+
     def write(self, log: Log, tx: Optional[db.Transaction] = None):
         rows = None
         # Commit to database, then append to journal
         if tx:
             rows = log.apply(tx)
             tx.commit()
-        
+
         with self.path.open("ab+") as journal:
             pickle.dump(log, journal, protocol=pickle.HIGHEST_PROTOCOL)
-        
+
         return rows
 
     def replay(self, tx: db.Transaction):

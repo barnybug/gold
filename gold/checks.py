@@ -1,6 +1,54 @@
 from . import db
 
 
+def _check(tx: db.Transaction, description: str, sql: str):
+    tx.execute(sql)
+    rows = tx.fetchall()
+    if not rows:
+        print(f"GOOD: {description}")
+        return
+    print(f"FAILED: {description}")
+    for row in tx.fetchall():
+        print(f"{description} row: {row}")
+
+
+def integrity(tx: db.Transaction):
+    _check(
+        tx,
+        "postings-accounts",
+        """
+SELECT p.id
+FROM postings p
+LEFT JOIN accounts a
+ON p.account_id=a.id
+WHERE a.id IS NULL
+""",
+    )
+
+    _check(
+        tx,
+        "postings-transactions",
+        """
+SELECT p.id
+FROM postings p
+LEFT JOIN transactions t
+ON p.transaction_id=t.id
+WHERE t.id IS NULL
+""",
+    )
+
+    _check(
+        tx,
+        "postings balance",
+        """
+SELECT transaction_id
+FROM postings
+GROUP BY transaction_id
+HAVING CAST(SUM(cost_amount) AS INT) != 0
+""",
+    )
+
+
 def fix_unbalanced(tx: db.Transaction):
     sql = """
 UPDATE postings

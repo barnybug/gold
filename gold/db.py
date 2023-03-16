@@ -3,8 +3,6 @@ from functools import cache
 from pathlib import Path
 import sqlite3
 
-from gold import config
-
 
 class Connection:
     def __init__(self, conn: sqlite3.Connection):
@@ -13,8 +11,10 @@ class Connection:
     def begin(self):
         return Transaction(self.conn.cursor())
 
+
 class MissingRecord(Exception):
     pass
+
 
 class DuplicateKeyError(Exception):
     pass
@@ -106,6 +106,18 @@ class Transaction:
     def execute(self, sql, params={}):
         self.cu.execute(sql, params)
 
+    def __iter__(self):
+        return iter(self.cu)
+
+    def fetchone(self):
+        return self.cu.fetchone()
+
+    def fetchall(self):
+        return self.cu.fetchall()
+
+    def fetchmany(self, size: int | None = 1):
+        return self.cu.fetchmany(size)
+
     def query(self, cls):
         return Query(cls, self, [])
 
@@ -160,7 +172,7 @@ def __init__(self, conn: sqlite3.Connection):
 
 def adapt_decimal(val):
     """Convert from Decimal to integer str for DB"""
-    return str(val * 100)
+    return str(val * Decimal("1e2"))
 
 
 sqlite3.register_adapter(Decimal, adapt_decimal)
@@ -179,6 +191,7 @@ def clear(path: Path):
 
 
 def connect(path: Path) -> Connection:
+    path.mkdir(parents=True, exist_ok=True)
     db_path = path / "gold.db"
     conn = sqlite3.connect(
         db_path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
@@ -211,14 +224,14 @@ CREATE TABLE IF NOT EXISTS postings (
     description TEXT,
     amount DECIMALINT NOT NULL,
     currency TEXT NOT NULL,
-    cost_amount TEXT NULL,
+    cost_amount DECIMALINT NULL,
     cost_currency TEXT NULL,
     source_id INTEGER NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings(key);
 
 CREATE VIEW IF NOT EXISTS pa AS
-  SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.transaction_id, a.name as account_name
+  SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.cost_amount, p.cost_currency, p.transaction_id, a.name as account_name
     FROM postings p
     JOIN accounts a
   ON p.account_id=a.id;
