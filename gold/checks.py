@@ -8,8 +8,8 @@ def _check(tx: db.Transaction, description: str, sql: str):
         print(f"GOOD: {description}")
         return
     print(f"FAILED: {description}")
-    for row in tx.fetchall():
-        print(f"{description} row: {row}")
+    for row in rows:
+        print(f"{description} id: {row[0]}")
 
 
 def integrity(tx: db.Transaction):
@@ -33,7 +33,7 @@ SELECT p.id
 FROM postings p
 LEFT JOIN transactions t
 ON p.transaction_id=t.id
-WHERE t.id IS NULL
+WHERE p.transaction_id IS NOT NULL AND t.id IS NULL
 """,
     )
 
