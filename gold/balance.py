@@ -9,6 +9,7 @@ from . import config
 from . import data
 from . import db
 from . import models
+from . import plugins
 from . import utils
 
 
@@ -42,11 +43,6 @@ def pairings(tx: db.Transaction):
     return ret, unmatched
 
 
-def load_plugin(name, tx):
-    mod = __import__("gold.plugins.%s" % name, fromlist=["gold.plugins"])
-    return mod.create(tx)
-
-
 def pairings(posting: models.Posting, others: list[models.Posting]):
     for other in others:
         if (
@@ -64,6 +60,7 @@ def suggest_proposals(cfg: config.Config, tx: db.Transaction):
             .filter_by(transaction_id=None)
             .order_by("timestamp")
         )
+        print("%s pending postings" % len(pending))
         pending = [p for p in pending if p.id not in seen]
         if not pending:
             return
@@ -76,9 +73,9 @@ def suggest_proposals(cfg: config.Config, tx: db.Transaction):
             proposals.append(Proposal("pairing", [posting, other]))
 
         # ML suggestions
-        plugins = [load_plugin(name, tx) for name in cfg.balance.plugins]
+        loaded_plugins = plugins.load_plugins(cfg, cfg.balance.plugins)
         account = tx.query(models.Account).one(id=posting.account_id)
-        for plugin in plugins:
+        for plugin in loaded_plugins:
             for prediction in plugin.predict(tx, posting, account):
                 proposals.append(Proposal("create", [posting] + prediction))
 
@@ -118,7 +115,6 @@ def balance():
 
         journal = data.Journal.open(cfg)
         for proposals in suggest_proposals(cfg, tx):
-            # proposed.sort(key=lambda pr: min(p.timestamp for p in pr.postings))
             for proposal in proposals:
                 p1 = proposal.postings[0]
                 p2 = proposal.postings[1]
@@ -128,17 +124,18 @@ def balance():
                         tx, "CREATE balancing posting to account? ", p2.account_id
                     )
                     if account:
-                        p2 = p2._replace(account_id=account.id)
+                        p2 = p2._replace(account_id=account.id, key=data.unique_key())
                         entries = [
                             data.AddPostingEntry(p2, account.name, "yes"),
                             data.UpdateTransactionEntry(p1.key, "yes"),
                         ]
-                        journal.log(
+                        added = journal.log(
                             tx,
                             entries,
                             description=f"Balancing {p1.description!r} {p1.currency}{p1.amount}",
                             source={"manual": "balancing"},
                         )
+                        assert added == 1
                         break
                     else:
                         print("Skipped")

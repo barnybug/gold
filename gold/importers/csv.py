@@ -1,19 +1,16 @@
 import argparse
 import csv
-from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
-import hashlib
 import logging
-from typing import Optional
 
 from pathlib import Path
 
-from gold import utils
 from .. import config
 from .. import data
 from .. import db
 from .. import models
+from .. import plugins
+from .. import utils
 from .. import utils
 
 
@@ -147,8 +144,15 @@ class Importer:
                     transaction_id=None,
                     source_id=None,
                 )
-                posting = posting._replace(key=data.keygen(posting, account_name, keys))
-                entries.append(data.AddPostingEntry(posting, account_name, txref))
+                results = self._create_entries(
+                    header,
+                    row,
+                    posting,
+                    account_name,
+                    keys,
+                    txref,
+                )
+                entries.extend(results)
 
             created = journal.log(
                 tx,
@@ -157,6 +161,17 @@ class Importer:
                 source={"csv": str(path)},
             )
             return utils.ImportStats.postings([e.posting for e in entries], created)
+
+    def _create_entries(
+        self,
+        header,
+        row,
+        posting,
+        account_name,
+        keys,
+        txref,
+    ):
+        return [data.AddPostingEntry(posting, account_name, txref)]
 
     def run(self, conn: db.Connection, args: argparse.Namespace):
         total_stats = utils.ImportStats()

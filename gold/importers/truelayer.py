@@ -131,7 +131,6 @@ class Source:
                         cost_currency=trn.currency,
                         transaction_id=None,
                     )
-                    posting = posting._replace(key=data.keygen(posting, cfg["account"], keys))
                     entry = data.AddPostingEntry(posting, cfg["account"], None)
                     entries.append(entry)
 

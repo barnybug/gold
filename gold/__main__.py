@@ -59,7 +59,7 @@ class Commands:
         check_parser.set_defaults(func=self.check)
 
         import_parser = subparsers.add_parser("import")
-        import_parser.add_argument("format", choices=["csv", "truelayer"])
+        import_parser.add_argument("format")
         import_parser.add_argument("source", nargs="*")
         import_parser.add_argument("--account")
         import_parser.set_defaults(func=self.import_)

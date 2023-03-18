@@ -9,6 +9,7 @@ from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 
+from .. import config
 from .. import db
 from .. import models
 
@@ -68,7 +69,9 @@ class Plugin:
         self.model = model
         print("done")
 
-    def predict(self, tx, posting, account):
+    def predict(
+        self, tx: db.Transaction, posting: models.Posting, account: models.Account
+    ):
         if self.model is None:
             self.load_or_train(tx)
 
@@ -96,6 +99,6 @@ class Plugin:
         return [postings]
 
 
-def create(tx: db.Transaction):
+def create(cfg: config.Config):
     plugin = Plugin()
     return plugin

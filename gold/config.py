@@ -25,6 +25,11 @@ class Balance:
 
 
 @dataclass
+class Extract:
+    plugins: list[str]
+
+
+@dataclass
 class Truelayer:
     client_id: str
     client_secret: str
@@ -33,16 +38,18 @@ class Truelayer:
 
 @dataclass
 class Config:
-    balance: Balance
     importers: list[Importer]
     truelayer: Truelayer
     documents: Path = "documents"
     data: Path = "data"
     default_currency: str = "GBP"
+    balance: Balance = None
+    extract: Extract = None
 
     def __post_init__(self):
-        self.balance = Balance(**self.balance)
+        self.balance = Balance(**self.balance) if self.balance else Balance([])
         self.documents = Path(self.documents).expanduser()
+        self.extract = Extract(**self.extract) if self.extract else Extract([])
         self.data = Path(self.data).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
         self.truelayer = Truelayer(**self.truelayer)

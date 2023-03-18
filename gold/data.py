@@ -3,11 +3,16 @@ from datetime import datetime
 import hashlib
 from pathlib import Path
 import pickle
+import uuid
 from typing import NamedTuple, Optional
 
 from . import config
 from . import db
 from . import models
+
+
+def unique_key():
+    return hashlib.new("sha256", uuid.uuid4().bytes).digest()
 
 
 def keygen(posting: models.Posting, account_name: str, keys: set[bytes]):
@@ -104,12 +109,19 @@ class Journal:
         source: dict,
     ):
         # Deduplicate entries
-        keys = [
-            entry.posting.key for entry in entries if isinstance(entry, AddPostingEntry)
-        ]
+        keys = set()
+        for i, entry in enumerate(entries):
+            if isinstance(entry, AddPostingEntry):
+                if entry.posting.key is None:
+                    key = keygen(entry.posting, entry.account, keys)
+                    entries[i] = entry._replace(posting=entry.posting._replace(key=key))
+                else:
+                    keys.add(entry.posting.key)
+
         # TODO: better db abstraction
         tx.execute(
-            f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})", keys
+            f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})",
+            list(keys),
         )
         dups = {row[0] for row in tx}
         entries = [
