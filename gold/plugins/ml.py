@@ -89,8 +89,8 @@ class Plugin:
                 description="",
                 amount=-posting.amount,
                 currency=posting.currency,
-                cost_amount=None,
-                cost_currency=None,
+                cost_amount=-posting.cost_amount,
+                cost_currency=posting.cost_currency,
             )
             postings.append(p)
         return [postings]

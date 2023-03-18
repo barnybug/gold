@@ -23,8 +23,8 @@ def sample_posting(seq: int):
         description="Description %s" % seq,
         amount=Decimal("%s.99" % seq),
         currency="GBP",
-        cost_amount=None,
-        cost_currency=None,
+        cost_amount=Decimal("%s.99" % seq),
+        cost_currency="USD",
         transaction_id=None,
         source_id=None,
     )

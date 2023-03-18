@@ -105,6 +105,7 @@ class Source:
             self._update_accounts()
 
         entries = []
+        keys = set()
         for typ in ("accounts", "cards"):
             if typ not in self.state:
                 continue
@@ -126,10 +127,11 @@ class Source:
                         description=trn.description,
                         amount=trn.amount,
                         currency=trn.currency,
-                        cost_amount=None,
-                        cost_currency=None,
+                        cost_amount=trn.amount,
+                        cost_currency=trn.currency,
                         transaction_id=None,
                     )
+                    posting = posting._replace(key=data.keygen(posting, cfg["account"], keys))
                     entry = data.AddPostingEntry(posting, cfg["account"], None)
                     entries.append(entry)
 

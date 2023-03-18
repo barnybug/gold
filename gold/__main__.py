@@ -25,50 +25,15 @@ class Commands:
         stats = importer.run(conn, args)
         print(stats)
 
-    def rebuild(self, args):
-        db.clear(self.cfg.data)
-        conn = db.connect(self.cfg.data)
-        with conn.begin() as tx:
-            db.create_schema(tx)
-
-        with conn.begin() as tx:
-            journal = data.Journal.open(self.cfg)
-            journal.replay(tx)
-        # TODO
-        # with conn.begin() as tx:
-        #     checks.fix_unbalanced(tx)
-
     def journal(self, args):
         journal = data.Journal.open(self.cfg)
         match args.journal:
             case "drop":
                 ids = set(args.id)
-                with tempfile.TemporaryDirectory() as tempdir, db.connect(
-                    Path(tempdir)
-                ).begin() as new_tx:
-                    tempdir = Path(tempdir)
-                    db.create_schema(new_tx)
-                    # Copy entries to a new journal
-                    new_journal = data.Journal(tempdir)
-                    for i, log in enumerate(journal):
-                        if i in ids:
-                            print(
-                                f"Dropped {i:05d}: {log.timestamp}: {log.description}"
-                            )
-                            continue
-                        new_journal.write(log, new_tx)
-                        new_tx.commit()
-                        print(f"Replayed {i:05d}: {log.timestamp}: {log.description}")
+                rebuild(self.cfg, journal, drop=ids)
 
-                    # Backup old data directory
-                    backup_path = self.cfg.data.with_suffix(".backup")
-                    if backup_path.exists():
-                        shutil.rmtree(backup_path)
-                    self.cfg.data.rename(backup_path)
-                    print(f"Backup saved at {backup_path}")
-
-                    # Replace data directory
-                    tempdir.rename(self.cfg.data)
+            case "rebuild":
+                rebuild(self.cfg, journal, drop=set())
 
             case _:
                 for i, log in enumerate(journal):
@@ -103,12 +68,54 @@ class Commands:
         journal_parser.set_defaults(func=self.journal)
         journal_subparsers = journal_parser.add_subparsers(dest="journal")
         journal_subparsers.add_parser("list")
+        journal_subparsers.add_parser("rebuild")
         journal_drop_parser = journal_subparsers.add_parser("drop")
         journal_drop_parser.add_argument("id", nargs="+", type=int)
-
-        rebuild_parser = subparsers.add_parser("rebuild")
-        rebuild_parser.set_defaults(func=self.rebuild)
         return parser
+
+
+def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
+    print("Checking existing integrity:")
+    conn = db.connect(cfg.data)
+    with conn.begin() as tx:
+        checks.integrity(tx)
+
+    with tempfile.TemporaryDirectory() as tempdir:
+        with db.connect(Path(tempdir)).begin() as new_tx:
+            print("Replaying journal...")
+            tempdir = Path(tempdir)
+            db.create_schema(new_tx)
+            # Copy entries to a new journal
+            new_journal = data.Journal(tempdir)
+            for i, log in enumerate(journal):
+                if i in drop:
+                    print(f"Dropped {i:05d}: {log.timestamp:%x %X}: {log.description}")
+                    continue
+                new_journal.write(log, new_tx)
+                new_tx.commit()
+                print(f"Replayed {i:05d}: {log.timestamp:%x %X}: {log.description}")
+
+            print("Checking new integrity:")
+            checks.integrity(new_tx)
+
+        backup_and_replace(cfg.data, tempdir)
+
+
+def backup_and_replace(old: Path, new: Path):
+    # Backup old data directory
+    backup_path = old.with_suffix(".backup")
+    if backup_path.exists():
+        shutil.rmtree(backup_path)
+    old.rename(backup_path)
+    print(f"Backup saved at {backup_path}")
+
+    try:
+        # Replace data directory
+        shutil.move(new, old)
+    except Exception as ex:
+        print(f"Failed: {ex}")
+        print(f"Reverted backup to {old}")
+        backup_path.rename(old)
 
 
 def configure_logging(args):

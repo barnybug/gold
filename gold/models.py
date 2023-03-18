@@ -17,8 +17,8 @@ class Posting(NamedTuple):
     description: Optional[str]
     amount: Decimal
     currency: str
-    cost_amount: Optional[Decimal]
-    cost_currency: Optional[str]
+    cost_amount: Decimal
+    cost_currency: str
     transaction_id: Optional[int] = None
     source_id: Optional[int] = None
 

@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
-import logging
 from pathlib import Path
 import pickle
 from typing import NamedTuple, Optional
@@ -9,12 +8,11 @@ from typing import NamedTuple, Optional
 from . import config
 from . import db
 from . import models
-from . import utils
 
 
-def keygen(date, account_name, amount, currency, keys):
+def keygen(posting: models.Posting, account_name: str, keys: set[bytes]):
     h = hashlib.new("sha256")
-    for s in (date, account_name, amount, currency):
+    for s in (posting.timestamp, account_name, posting.amount, posting.currency):
         h.update(str(s).encode("utf-8"))
     key = h.digest()
     while key in keys:
@@ -22,7 +20,6 @@ def keygen(date, account_name, amount, currency, keys):
         h.update(b"\x00")
         key = h.digest()
     keys.add(key)
-    # print(date, account_name, amount, currency, h.hexdigest())
     return key
 
 
@@ -47,7 +44,6 @@ class Log:
     def apply(self, tx: db.Transaction):
         postings = []
         tx_lookup = {}
-        keys = set()
 
         for entry in self.entries:
             if isinstance(entry, AddPostingEntry):
@@ -63,18 +59,13 @@ class Log:
                         transaction = tx.insert(models.Transaction(id=None))
                         tx_lookup[entry.transaction] = transaction_id = transaction.id
 
-                # Generate key
-                key = keygen(
-                    posting.timestamp,
-                    entry.account,
-                    posting.amount,
-                    posting.currency,
-                    keys,
-                )
-
                 posting = posting._replace(
-                    account_id=account.id, key=key, transaction_id=transaction_id
+                    account_id=account.id, transaction_id=transaction_id
                 )
+                if posting.cost_amount is None:
+                    posting = posting._replace(
+                        cost_amount=posting.amount, cost_currency=posting.currency
+                    )
                 postings.append(posting)
 
             elif isinstance(entry, UpdateTransactionEntry):
@@ -84,15 +75,15 @@ class Log:
                     transaction = tx.insert(models.Transaction(id=None))
                     tx_lookup[entry.transaction] = transaction_id = transaction.id
 
-                posting = tx.query(models.Posting).one(key=entry.key)
+                posting = tx.query(models.Posting).first(key=entry.key)
                 if not posting:
-                    raise ValueError("Missing posting referenced in transaction")
+                    raise ValueError(f"Missing posting referenced in transaction")
                 posting = posting._replace(transaction_id=transaction_id)
                 tx.update(posting, ["transaction_id"])
 
-        if postings:
-            tx.bulk_insert(postings)
-
+        if not postings:
+            return 0
+        tx.bulk_insert(postings, or_ignore=False)
         return tx.rowcount
 
 
@@ -112,6 +103,24 @@ class Journal:
         description: str,
         source: dict,
     ):
+        # Deduplicate entries
+        keys = [
+            entry.posting.key for entry in entries if isinstance(entry, AddPostingEntry)
+        ]
+        # TODO: better db abstraction
+        tx.execute(
+            f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})", keys
+        )
+        dups = {row[0] for row in tx}
+        entries = [
+            entry
+            for entry in entries
+            if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups
+        ]
+        if not entries:
+            # Don't clog up the journal with empty entries
+            return 0
+
         log = Log(
             entries,
             description=description,
@@ -131,14 +140,6 @@ class Journal:
             pickle.dump(log, journal, protocol=pickle.HIGHEST_PROTOCOL)
 
         return rows
-
-    def replay(self, tx: db.Transaction):
-        if not self.path.exists():
-            logging.error("Journal not found")
-            return utils.ImportStats()
-
-        for log in self:
-            log.apply(tx)
 
     def __iter__(self):
         with self.path.open("rb") as journal:

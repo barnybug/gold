@@ -184,8 +184,8 @@ def balancing_posting(posting: models.Posting, account: Optional[models.Account]
         description=posting.description,
         amount=-posting.amount,
         currency=posting.currency,
-        cost_amount=None,
-        cost_currency=None,
+        cost_amount=-posting.cost_amount,
+        cost_currency=posting.cost_currency,
         transaction_id=None,
         source_id=None,
     )

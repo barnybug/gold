@@ -67,6 +67,7 @@ class Importer:
     def process(
         self, tx: db.Transaction, path: Path, args: argparse.Namespace, tx_lookup: str
     ):
+        keys = set()
         importer_config = config.Importer()
         journal = data.Journal.open(self.cfg)
         with path.open() as f:
@@ -130,7 +131,7 @@ class Importer:
                         row[cost_amount_col], cost_currency
                     )
                 else:
-                    cost_amount, cost_currency = None, None
+                    cost_amount, cost_currency = amount, currency
 
                 posting = models.Posting(
                     id=None,
@@ -146,6 +147,7 @@ class Importer:
                     transaction_id=None,
                     source_id=None,
                 )
+                posting = posting._replace(key=data.keygen(posting, account_name, keys))
                 entries.append(data.AddPostingEntry(posting, account_name, txref))
 
             created = journal.log(

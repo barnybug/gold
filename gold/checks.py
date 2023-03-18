@@ -12,6 +12,12 @@ def _check(tx: db.Transaction, description: str, sql: str):
         print(f"{description} id: {row[0]}")
 
 
+def _count(tx: db.Transaction, table: str):
+    sql = f"SELECT COUNT(1) FROM {table}"
+    tx.execute(sql)
+    return tx.fetchone()[0]
+
+
 def integrity(tx: db.Transaction):
     _check(
         tx,
@@ -39,13 +45,19 @@ WHERE p.transaction_id IS NOT NULL AND t.id IS NULL
 
     _check(
         tx,
-        "postings balance",
+        "transactions balance",
         """
 SELECT transaction_id
 FROM postings
+WHERE transaction_id IS NOT NULL
 GROUP BY transaction_id
 HAVING CAST(SUM(cost_amount) AS INT) != 0
 """,
+    )
+
+    print(
+        "%d postings, %d transactions, %d accounts"
+        % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts"))
     )
 
 

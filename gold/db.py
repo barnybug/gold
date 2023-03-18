@@ -82,12 +82,16 @@ def ne(a, b):
     return (f"{a} != ?", b)
 
 
+def placeholders(items):
+    return ",".join("?" for _ in items)
+
+
 @cache
 def _insert_sql(cls, or_ignore=False):
     table = cls.__name__.lower() + "s"
     columns = cls._fields
     or_ignore = "OR IGNORE" if or_ignore else ""
-    sql = f"INSERT {or_ignore} INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})"
+    sql = f"INSERT {or_ignore} INTO {table} ({','.join(columns)}) VALUES ({placeholders(columns)})"
     return sql
 
 
@@ -224,8 +228,8 @@ CREATE TABLE IF NOT EXISTS postings (
     description TEXT,
     amount DECIMALINT NOT NULL,
     currency TEXT NOT NULL,
-    cost_amount DECIMALINT NULL,
-    cost_currency TEXT NULL,
+    cost_amount DECIMALINT NOT NULL,
+    cost_currency TEXT NOT NULL,
     source_id INTEGER NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings(key);
