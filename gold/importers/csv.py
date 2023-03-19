@@ -1,6 +1,5 @@
 import argparse
 import csv
-from decimal import Decimal
 import logging
 
 from pathlib import Path
@@ -9,24 +8,7 @@ from .. import config
 from .. import data
 from .. import db
 from .. import models
-from .. import plugins
 from .. import utils
-from .. import utils
-
-
-def parse_value(s: str, currency: str):
-    if s.startswith("£"):
-        currency = "GBP"
-        s = s[1:]
-    elif s.startswith("$"):
-        currency = "USD"
-        s = s[1:]
-    elif s.startswith("€"):
-        currency = "EUR"
-        s = s[1:]
-
-    s = s.replace(",", "")
-    return Decimal(s), currency
 
 
 class Header:
@@ -34,27 +16,20 @@ class Header:
         self.columns = columns
         self.lookup = {s.lower(): i for i, s in enumerate(columns)}
 
-    def optional(self, candidates, default):
-        if default:
-            candidates = [default.lower()]
+    def optional(self, candidates):
+        if isinstance(candidates, str):
+            candidates = [candidates.lower()]
         for c in candidates:
             if (i := self.lookup.get(c)) is not None:
                 logging.debug("Column %d: %r -> %s", i, c, candidates[0])
                 return i
         return None
 
-    def required(self, candidates, default):
-        ret = self.optional(candidates, default)
+    def required(self, candidates):
+        ret = self.optional(candidates)
         if ret is None:
             raise ValueError(f"Column {candidates[0]} not found ({self.columns})")
         return ret
-
-
-def account_from_path(path: Path, root: Path):
-    if root == path.parent:
-        return ""
-    relpath = path.parent.relative_to(root)
-    return str(relpath).replace("/", ":")
 
 
 class Importer:
@@ -71,28 +46,27 @@ class Importer:
             reader = csv.reader(f)
             header = Header(next(reader))
 
-            account_col = header.optional(["account"], importer_config.account)
+            account_col = header.optional(importer_config.account or ["account"])
             amount_col = header.optional(
-                ["amount", "number", "value", "credit"], importer_config.amount
+                importer_config.amount or ["amount", "number", "value", "credit"]
             )
-            currency_col = header.optional(["currency"], importer_config.currency)
+            currency_col = header.optional(importer_config.currency or ["currency"])
             cost_amount_col = header.optional(
-                ["cost_number"], importer_config.cost_amount
+                importer_config.cost_amount or ["cost_number"]
             )
             cost_currency_col = header.optional(
-                ["cost_currency"], importer_config.cost_currency
+                importer_config.cost_currency or ["cost_currency"]
             )
             date_col = header.required(
-                ["date", "transactiondate"], importer_config.date
+                importer_config.date or ["date", "transactiondate"]
             )
-            debit_col = header.optional(["debit"], importer_config.debit)
+            debit_col = header.optional(importer_config.debit or ["debit"])
             description_col = header.required(
-                ["description", "details"], importer_config.description
+                importer_config.description or ["description", "details"],
             )
-            payee_col = header.optional(["payee"], importer_config.payee)
+            payee_col = header.optional(importer_config.payee or ["payee"])
             txref_col = header.optional(
-                ["txref", "transaction", "tx"],
-                importer_config.transaction,
+                importer_config.transaction or ["txref", "transaction", "tx"]
             )
 
             if debit_col is None and amount_col is None:
@@ -116,15 +90,15 @@ class Importer:
                 else:
                     currency = "GBP"
                 if debit_col is not None and row[debit_col] not in ("", "n/a"):
-                    amount, currency = parse_value(row[debit_col], currency)
+                    amount, currency = utils.parse_value(row[debit_col], currency)
                     amount = amount.copy_negate()
                 else:
-                    amount, currency = parse_value(row[amount_col], currency)
+                    amount, currency = utils.parse_value(row[amount_col], currency)
 
                 if cost_amount_col is not None:
                     if cost_currency_col is not None:
                         cost_currency = row[cost_currency_col]
-                    cost_amount, cost_currency = parse_value(
+                    cost_amount, cost_currency = utils.parse_value(
                         row[cost_amount_col], cost_currency
                     )
                 else:

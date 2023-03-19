@@ -58,10 +58,72 @@ class AddPostingEntry(NamedTuple):
     account: str
     transaction: Optional[str]
 
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        posting = self.posting
+        # Lookup/create account
+        account = tx.query(models.Account).lookup(name=self.account)
+
+        # Import transactional data
+        transaction_id = None
+        if self.transaction:
+            transaction_id = tx_lookup.get(self.transaction)
+            if transaction_id is None:  # create transaction
+                transaction = tx.insert(models.Transaction(id=None))
+                tx_lookup[self.transaction] = transaction_id = transaction.id
+
+        posting = posting._replace(account_id=account.id, transaction_id=transaction_id)
+        if posting.cost_amount is None:
+            posting = posting._replace(
+                cost_amount=posting.amount, cost_currency=posting.currency
+            )
+        postings.append(posting)
+        return 0
+
 
 class UpdateTransactionEntry(NamedTuple):
     key: bytes
     transaction: str
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        # Create transaction
+        transaction_id = tx_lookup.get(self.transaction)
+        if transaction_id is None:  # create transaction
+            transaction = tx.insert(models.Transaction(id=None))
+            tx_lookup[self.transaction] = transaction_id = transaction.id
+
+        posting = tx.query(models.Posting).first(key=self.key)
+        if not posting:
+            raise ValueError(f"Missing posting referenced in transaction")
+        posting = posting._replace(transaction_id=transaction_id)
+        return tx.update(posting, ["transaction_id"])
+
+
+class OpenAccountEntry(NamedTuple):
+    account: str
+    opened: datetime
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        account = tx.query(models.Account).lookup(name=self.account)
+        account = account._replace(opened=self.opened)
+        return tx.update(account, ["opened"])
+
+
+class CloseAccountEntry(NamedTuple):
+    account: str
+    closed: datetime
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        account = tx.query(models.Account).lookup(name=self.account)
+        account = account._replace(closed=self.closed)
+        return tx.update(account, ["closed"])
 
 
 @dataclass
@@ -72,49 +134,19 @@ class Log:
     timestamp: datetime
 
     def apply(self, tx: db.Transaction):
+        # For efficiency, batch postings and bulk insert
         postings = []
         tx_lookup = {}
 
+        rows = 0
         for entry in self.entries:
-            if isinstance(entry, AddPostingEntry):
-                posting = entry.posting
-                # Lookup/create account
-                account = tx.query(models.Account).lookup(name=entry.account)
+            rows += entry.apply(tx, tx_lookup, postings)
 
-                # Import transactional data
-                transaction_id = None
-                if entry.transaction:
-                    transaction_id = tx_lookup.get(entry.transaction)
-                    if transaction_id is None:  # create transaction
-                        transaction = tx.insert(models.Transaction(id=None))
-                        tx_lookup[entry.transaction] = transaction_id = transaction.id
+        if postings:
+            tx.bulk_insert(postings, or_ignore=False)
+            rows += tx.rowcount
 
-                posting = posting._replace(
-                    account_id=account.id, transaction_id=transaction_id
-                )
-                if posting.cost_amount is None:
-                    posting = posting._replace(
-                        cost_amount=posting.amount, cost_currency=posting.currency
-                    )
-                postings.append(posting)
-
-            elif isinstance(entry, UpdateTransactionEntry):
-                # Create transaction
-                transaction_id = tx_lookup.get(entry.transaction)
-                if transaction_id is None:  # create transaction
-                    transaction = tx.insert(models.Transaction(id=None))
-                    tx_lookup[entry.transaction] = transaction_id = transaction.id
-
-                posting = tx.query(models.Posting).first(key=entry.key)
-                if not posting:
-                    raise ValueError(f"Missing posting referenced in transaction")
-                posting = posting._replace(transaction_id=transaction_id)
-                tx.update(posting, ["transaction_id"])
-
-        if not postings:
-            return 0
-        tx.bulk_insert(postings, or_ignore=False)
-        return tx.rowcount
+        return rows
 
 
 class Journal:

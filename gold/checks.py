@@ -60,6 +60,30 @@ HAVING CAST(SUM(cost_amount) AS INT) != 0
         % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts"))
     )
 
+    _check(
+        tx,
+        "postings pre opened accounts",
+        """
+SELECT p.id
+FROM postings p
+JOIN accounts a
+ON p.account_id=a.id
+WHERE a.opened IS NOT NULL AND p.timestamp < a.opened
+""",
+    )
+
+    _check(
+        tx,
+        "postings post closed accounts",
+        """
+SELECT p.id
+FROM postings p
+JOIN accounts a
+ON p.account_id=a.id
+WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
+""",
+    )
+
 
 def fix_unbalanced(tx: db.Transaction):
     sql = """

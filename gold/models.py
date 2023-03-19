@@ -6,6 +6,8 @@ from typing import NamedTuple, Optional
 class Account(NamedTuple):
     id: int
     name: str
+    opened: Optional[datetime] = None
+    closed: Optional[datetime] = None
 
 
 class Posting(NamedTuple):

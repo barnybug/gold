@@ -1,7 +1,9 @@
+from collections.abc import Iterator
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
 import sqlite3
+from typing import Generic, TypeVar
 
 
 class Connection:
@@ -20,14 +22,17 @@ class DuplicateKeyError(Exception):
     pass
 
 
-class Query:
-    def __init__(self, cls, tx, terms, order=None):
+T = TypeVar("T")
+
+
+class Query(Generic[T]):
+    def __init__(self, cls: T, tx, terms, order=None):
         self.cls = cls
         self.tx = tx
         self.terms = terms
         self.order = order
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[T]:
         table = self.cls.__name__.lower() + "s"
         values = [term[1] for term in self.terms]
         columns = self.cls._fields
@@ -41,28 +46,28 @@ class Query:
         for row in self.tx.cu:
             yield self.cls(*row)
 
-    def one(self, **kwargs):
+    def one(self, **kwargs) -> T:
         if result := self.first(**kwargs):
             return result
         raise MissingRecord(f"No {self.cls.__name__} record for {kwargs!r}")
 
-    def first(self, **kwargs):
+    def first(self, **kwargs) -> T | None:
         for row in self.filter_by(**kwargs):
             return row
         return None
 
-    def filter(self, *terms):
+    def filter(self, *terms) -> "Query":
         return Query(self.cls, self.tx, self.terms + list(terms))
 
-    def filter_by(self, **kwargs):
+    def filter_by(self, **kwargs) -> "Query":
         terms = [eq(field, kwargs[field]) for field in kwargs]
         return self.filter(*terms)
 
-    def order_by(self, order):
+    def order_by(self, order) -> "Query":
         return Query(self.cls, self.tx, self.terms, order)
 
     @cache
-    def lookup(self, **kwargs):
+    def lookup(self, **kwargs) -> T:
         if result := self.first(**kwargs):
             return result
 
@@ -122,7 +127,7 @@ class Transaction:
     def fetchmany(self, size: int | None = 1):
         return self.cu.fetchmany(size)
 
-    def query(self, cls):
+    def query(self, cls) -> Query[T]:
         return Query(cls, self, [])
 
     def insert(self, obj, or_ignore=False):
@@ -147,6 +152,7 @@ class Transaction:
         sql = _update_sql(cls, tuple(fields))
         values = [getattr(obj, field) for field in fields] + [obj.id]
         self.cu.execute(sql, values)
+        return self.cu.rowcount
 
     def drop_table(self, name: str):
         self.execute(f"DROP TABLE IF EXISTS {name}")
@@ -208,7 +214,9 @@ def create_schema(tx: Transaction):
         """
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
-    name TEXT
+    name TEXT,
+    opened timestamp NULL,
+    closed timestamp NULL
 );
 CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY

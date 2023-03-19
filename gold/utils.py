@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 import hashlib
 from pathlib import Path
 import readline
@@ -20,6 +21,21 @@ def input_with_prefill(prompt, text):
 def sha256sum(path: Path):
     with path.open("rb", buffering=0) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def parse_value(s: str, currency: str):
+    if s.startswith("£"):
+        currency = "GBP"
+        s = s[1:]
+    elif s.startswith("$"):
+        currency = "USD"
+        s = s[1:]
+    elif s.startswith("€"):
+        currency = "EUR"
+        s = s[1:]
+
+    s = s.replace(",", "")
+    return Decimal(s), currency
 
 
 FORMATS = [

@@ -15,9 +15,9 @@ class Importer(csv.Importer):
         keys,
         txref,
     ):
-        symbol_col = header.required([], "Symbol")
-        sedol_col = header.required([], "Sedol")
-        ref_col = header.required([], "Reference")
+        symbol_col = header.required("Symbol")
+        sedol_col = header.required("Sedol")
+        ref_col = header.required("Reference")
 
         symbol = (
             row[symbol_col]
