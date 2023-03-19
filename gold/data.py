@@ -28,6 +28,31 @@ def keygen(posting: models.Posting, account_name: str, keys: set[bytes]):
     return key
 
 
+def dedup_entries(tx: db.Transaction, entries: list):
+    # Deduplicate entries
+    keys = set()
+    for i, entry in enumerate(entries):
+        if isinstance(entry, AddPostingEntry):
+            if entry.posting.key is None:
+                key = keygen(entry.posting, entry.account, keys)
+                entries[i] = entry._replace(posting=entry.posting._replace(key=key))
+            else:
+                keys.add(entry.posting.key)
+
+    # TODO: better db abstraction
+    tx.execute(
+        f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})",
+        list(keys),
+    )
+    dups = {row[0] for row in tx}
+    entries = [
+        entry
+        for entry in entries
+        if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups
+    ]
+    return entries
+
+
 class AddPostingEntry(NamedTuple):
     posting: models.Posting
     account: str
@@ -108,31 +133,6 @@ class Journal:
         description: str,
         source: dict,
     ):
-        # Deduplicate entries
-        keys = set()
-        for i, entry in enumerate(entries):
-            if isinstance(entry, AddPostingEntry):
-                if entry.posting.key is None:
-                    key = keygen(entry.posting, entry.account, keys)
-                    entries[i] = entry._replace(posting=entry.posting._replace(key=key))
-                else:
-                    keys.add(entry.posting.key)
-
-        # TODO: better db abstraction
-        tx.execute(
-            f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})",
-            list(keys),
-        )
-        dups = {row[0] for row in tx}
-        entries = [
-            entry
-            for entry in entries
-            if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups
-        ]
-        if not entries:
-            # Don't clog up the journal with empty entries
-            return 0
-
         log = Log(
             entries,
             description=description,

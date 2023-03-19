@@ -154,6 +154,10 @@ class Importer:
                 )
                 entries.extend(results)
 
+            entries = data.dedup_entries(tx, entries)
+            if not entries:
+                return utils.ImportStats()
+
             created = journal.log(
                 tx,
                 entries,

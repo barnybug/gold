@@ -105,7 +105,6 @@ class Source:
             self._update_accounts()
 
         entries = []
-        keys = set()
         for typ in ("accounts", "cards"):
             if typ not in self.state:
                 continue
@@ -134,6 +133,7 @@ class Source:
                     entry = data.AddPostingEntry(posting, cfg["account"], None)
                     entries.append(entry)
 
+        entries = data.dedup_entries(tx, entries)
         if not entries:
             return utils.ImportStats()
 
