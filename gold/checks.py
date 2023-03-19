@@ -55,11 +55,6 @@ HAVING CAST(SUM(cost_amount) AS INT) != 0
 """,
     )
 
-    print(
-        "%d postings, %d transactions, %d accounts"
-        % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts"))
-    )
-
     _check(
         tx,
         "postings pre opened accounts",
@@ -82,6 +77,25 @@ JOIN accounts a
 ON p.account_id=a.id
 WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
 """,
+    )
+
+    _check(
+        tx,
+        "zero closing balance",
+        """
+SELECT a.id, p.currency, p.amount
+FROM postings p
+JOIN accounts a
+ON p.account_id=a.id
+WHERE a.closed IS NOT NULL
+GROUP BY a.id, p.currency
+HAVING SUM(p.amount) != 0
+""",
+    )
+
+    print(
+        "%d postings, %d transactions, %d accounts"
+        % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts"))
     )
 
 
