@@ -13,7 +13,7 @@ class Account(NamedTuple):
 class Posting(NamedTuple):
     id: Optional[int]
     timestamp: datetime
-    key: bytes
+    key: bytes | None
     account_id: int
     payee: Optional[str]
     description: Optional[str]

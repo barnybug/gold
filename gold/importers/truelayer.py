@@ -71,11 +71,16 @@ class Importer:
 
     def run(self, conn: db.Connection, args: argparse.Namespace):
         stats = utils.ImportStats()
-        for key in args.source:
+        sources = args.source if args.source else self.cfg.truelayer.banks
+        for key in sources:
             source = Source(self.cfg, key)
             with conn.begin() as tx:
                 stats += source.process(tx)
         return stats
+
+
+def hash_key(s: str) -> bytes:
+    return hashlib.new("sha256", s.encode("utf-8")).digest()
 
 
 class Source:
@@ -112,14 +117,23 @@ class Source:
             for account_id, cfg in self.state[typ].items():
                 print(f"Fetching {cfg['account']} \"{cfg['name']}\"")
                 transactions = self._fetch_transactions(account_id, cfg, typ, False)
+                print(len(transactions))
                 transactions += self._fetch_transactions(account_id, cfg, typ, True)
+                print(len(transactions))
+                breakpoint()
 
                 journal = data.Journal.open(self.cfg)
                 transactions.sort(key=lambda t: t.timestamp)
                 for trn in transactions:
+                    if trn.provider_transaction_id:
+                        # Most providers provide an immutable transaction id
+                        key = hash_key(trn.provider_transaction_id)
+                    else:
+                        # Amex doesn't, so use mutable
+                        key = hash_key(trn.transaction_id)
                     posting = models.Posting(
                         id=None,
-                        key=None,
+                        key=key,
                         account_id=None,
                         timestamp=trn.timestamp,
                         payee=trn.payee,

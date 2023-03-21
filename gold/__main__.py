@@ -9,6 +9,7 @@ from . import checks
 from . import config
 from . import db
 from . import data
+from . import ui
 
 
 class Commands:
@@ -40,12 +41,17 @@ class Commands:
                     print(f"{i:05d}: {log.timestamp}: {log.description}")
 
     def balance(self, args):
-        balance.balance()
+        app = balance.BalanceApp()
+        app.run()
 
     def check(self, args):
         conn = db.connect(self.cfg.data)
         with conn.begin() as tx:
             checks.integrity(tx)
+
+    def ui(self, args):
+        app = ui.GoldApp()
+        app.run()
 
     def create_parser(self):
         parser = argparse.ArgumentParser()
@@ -71,6 +77,10 @@ class Commands:
         journal_subparsers.add_parser("rebuild")
         journal_drop_parser = journal_subparsers.add_parser("drop")
         journal_drop_parser.add_argument("id", nargs="+", type=int)
+
+        ui_parser = subparsers.add_parser("ui")
+        ui_parser.set_defaults(func=self.ui)
+
         return parser
 
 

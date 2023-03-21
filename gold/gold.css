@@ -1,0 +1,106 @@
+#top {
+    dock: top;
+    height: 3;
+}
+
+#balance {
+    /* max-height: 50%; */
+    height: 100%;
+}
+
+#tree {
+    dock: left;
+    height: 100%;
+    width: 50;
+}
+
+#journal {
+    /* max-height: 50%; */
+    height: 100%;
+}
+
+#details {
+    dock: bottom;
+    display: none;
+}
+
+.show {
+    display: block;
+}
+
+.hide {
+    display: none;
+}
+
+#search {
+    dock: top;
+}
+
+/* #account {
+    dock: right;
+} */
+
+/* Posting {
+    layout: horizontal;
+    background: $boost;
+}
+
+ReadonlyPosting {
+    border: solid;
+}
+
+Posting Input {
+    padding: 0 1;
+}
+
+Posting Label {
+    padding: 0 1;
+}
+
+Posting #account {
+    width: 30;
+}
+
+Posting #date {
+    width: 25;
+}
+
+Posting #payee {
+    width: 30;
+}
+
+Posting #description {
+    width: 30;
+}
+
+Posting #amount {
+    width: 12;
+}
+
+Posting #currency {
+    width: 8;
+}
+
+EditablePosting {
+    border: none;
+} */
+PostingsTable {
+    height: 20%;
+}
+
+#buttons {
+    layout: horizontal;
+}
+
+#buttons Button {
+    margin: 2;
+}
+
+#remainder {
+    color: red;
+    align: right middle;
+}
+
+#remainder.zero {
+    color: green;
+}

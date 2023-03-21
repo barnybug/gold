@@ -38,6 +38,21 @@ def parse_value(s: str, currency: str):
     return Decimal(s), currency
 
 
+CURRENCIES = {
+    "GBP": "£",
+    "USD": "$",
+    "EUR": "€",
+}
+
+
+def format_amount(amount: Decimal, currency: str):
+    if symbol := CURRENCIES.get(currency):
+        sign = "-" if amount.is_signed() else " "
+        n = format(abs(amount), ".2f")
+        return f"{sign}{symbol}{n}"
+    return f"{amount} {currency}"
+
+
 FORMATS = [
     "%Y-%m-%dT%H:%M:%S.%f%z",
     "%Y-%m-%dT%H:%M:%S%z",

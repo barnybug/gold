@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
@@ -25,23 +26,34 @@ class DuplicateKeyError(Exception):
 T = TypeVar("T")
 
 
-class Query(Generic[T]):
-    def __init__(self, cls: T, tx, terms, order=None):
-        self.cls = cls
-        self.tx = tx
-        self.terms = terms
-        self.order = order
+@dataclass
+class Query:
+    cls: type
+    tx: "Transaction"
+    terms: list = field(default_factory=list)
+    order: str | None = None
+    limits: str | None = None
 
-    def __iter__(self) -> Iterator[T]:
+    def __str__(self) -> str:
+        return self.__query__()[0]
+
+    def __query__(self):
         table = self.cls.__name__.lower() + "s"
-        values = [term[1] for term in self.terms]
         columns = self.cls._fields
         sql = f"SELECT {','.join(columns)} FROM {table}"
         if self.terms:
-            where = " AND ".join(term[0] for term in self.terms)
+            where, values = and_(*self.terms)
             sql += f" WHERE {where}"
+        else:
+            values = []
         if self.order:
             sql += f" ORDER BY {self.order}"
+        if self.limits:
+            sql += f" LIMIT {self.limits}"
+        return sql, values
+
+    def __iter__(self) -> Iterator[T]:
+        sql, values = self.__query__()
         self.tx.cu.execute(sql, values)
         for row in self.tx.cu:
             yield self.cls(*row)
@@ -57,14 +69,17 @@ class Query(Generic[T]):
         return None
 
     def filter(self, *terms) -> "Query":
-        return Query(self.cls, self.tx, self.terms + list(terms))
+        return replace(self, terms=self.terms + list(terms))
 
     def filter_by(self, **kwargs) -> "Query":
         terms = [eq(field, kwargs[field]) for field in kwargs]
         return self.filter(*terms)
 
+    def limit(self, limit) -> "Query":
+        return replace(self, limits=limit)
+
     def order_by(self, order) -> "Query":
-        return Query(self.cls, self.tx, self.terms, order)
+        return replace(self, order=order)
 
     @cache
     def lookup(self, **kwargs) -> T:
@@ -74,17 +89,55 @@ class Query(Generic[T]):
         self.tx.insert(self.cls(id=None, **kwargs))
         return self.cls(id=self.tx.lastrowid, **kwargs)
 
+    def __hash__(self):
+        return (
+            hash(self.cls)
+            ^ hash(tuple(self.terms))
+            ^ hash(self.order)
+            ^ hash(self.limits)
+        )
+
+    def __eq__(self, b):
+        return (
+            self.cls == b.cls
+            and self.terms == b.terms
+            and self.order == b.order
+            and self.limits == b.limits
+        )
+
 
 def eq(a, b):
     if b is None:
-        return (f"{a} IS ?", b)
-    return (f"{a} = ?", b)
+        return (f"{a} IS ?", [b])
+    return (f"{a} = ?", [b])
 
 
 def ne(a, b):
     if b is None:
-        return (f"{a} IS NOT ?", b)
-    return (f"{a} != ?", b)
+        return (f"{a} IS NOT ?", [b])
+    return (f"{a} != ?", [b])
+
+
+def like(a, b):
+    return (f"{a} LIKE ?", [b])
+
+
+def in_(a, b):
+    return (f"{a} IN ({placeholders(b)})", b)
+
+
+def or_(*args):
+    sql = " OR ".join(a for a, _ in args)
+    sql = f"({sql})"
+    values = [i for _, v in args for i in v]
+    return (sql, values)
+
+
+def and_(*args):
+    sql = " AND ".join(a for a, _ in args)
+    sql = f"({sql})"
+    values = [i for _, v in args for i in v]
+    return (sql, values)
 
 
 def placeholders(items):
@@ -127,7 +180,7 @@ class Transaction:
     def fetchmany(self, size: int | None = 1):
         return self.cu.fetchmany(size)
 
-    def query(self, cls) -> Query[T]:
+    def query(self, cls) -> Query:
         return Query(cls, self, [])
 
     def insert(self, obj, or_ignore=False):
