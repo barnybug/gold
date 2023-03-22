@@ -21,19 +21,18 @@
 
 #details {
     dock: bottom;
+    height: 7;
     display: none;
 }
 
-.show {
-    display: block;
-}
-
-.hide {
-    display: none;
+#postings {
+    height: 100%;
 }
 
 #search {
     dock: top;
+    height: 3;
+    display: none;
 }
 
 /* #account {

@@ -117,10 +117,8 @@ class Source:
             for account_id, cfg in self.state[typ].items():
                 print(f"Fetching {cfg['account']} \"{cfg['name']}\"")
                 transactions = self._fetch_transactions(account_id, cfg, typ, False)
-                print(len(transactions))
-                transactions += self._fetch_transactions(account_id, cfg, typ, True)
-                print(len(transactions))
-                breakpoint()
+                # Do NOT fetch pending transactions - they're subject to change which in all likelihood will
+                # create duplicates
 
                 journal = data.Journal.open(self.cfg)
                 transactions.sort(key=lambda t: t.timestamp)

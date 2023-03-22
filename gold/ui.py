@@ -1,21 +1,21 @@
 from dataclasses import dataclass
 from decimal import Decimal
+import string
 
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual import events
 from textual.widgets import (
     ContentSwitcher,
     DataTable,
     Footer,
     Header,
     Input,
-    Label,
-    Markdown,
     Static,
-    Tab,
     Tabs,
     Tree,
 )
+from textual.reactive import reactive
 from textual.containers import Vertical
 
 from . import config
@@ -75,6 +75,56 @@ def build_account_tree(tx: db.Transaction):
     return root
 
 
+class PostingsTable(DataTable):
+    postings = reactive(list[models.Posting])
+    abbr_accounts = reactive(False)
+
+    def __init__(self, conn: db.Connection, extra_columns={}, **kwargs) -> None:
+        self.conn = conn
+        self.extra_columns = extra_columns
+        super().__init__(**kwargs)
+
+    def on_mount(self):
+        self.zebra_stripes = True
+        self.cursor_type = "row"
+        self.add_columns(
+            "Date",
+            "[i]Payee[/] Description",
+            "Account",
+            "Amount",
+            *list(self.extra_columns.keys()),
+        )
+
+    def watch_postings(self, postings: list[models.Posting]):
+        with self.conn.begin() as tx:
+
+            def account_name(posting):
+                account = tx.query(models.Account).one(id=posting.account_id)
+                if self.abbr_accounts:
+                    return account.abbr
+                return account.name
+
+            rows = [
+                [
+                    # Use Text explicitly to avoid parsing as markdown
+                    Text(posting.timestamp.strftime("%Y-%m-%d")),
+                    Text.from_markup(
+                        f"[i]{posting.payee or ''}[/] {posting.description or ''}".strip(),
+                        emoji=False,
+                    ),
+                    Text(account_name(posting)),
+                    Text(
+                        utils.format_amount(posting.amount, posting.currency),
+                        justify="right",
+                    ),
+                ]
+                + [fn(posting) for fn in self.extra_columns.values()]
+                for posting in postings
+            ]
+        self.clear()
+        self.add_rows(rows)
+
+
 class AccountsTree(Static):
     def compose(self) -> ComposeResult:
         tree = Tree("root", id="tree")
@@ -97,9 +147,25 @@ class AccountsTree(Static):
                 traverse(child_account, child_node)
 
         traverse(root_account, tree.root)
-        tree.root.expand_all()
+        tree.root.expand()
+        for node in tree.root.children:
+            node.expand()
 
         yield tree
+
+    def on_key(self, event: events.Key) -> None:
+        if event.character and event.character in string.ascii_letters:
+            tree = self.query_one(Tree)
+            node = tree.cursor_node or tree.root
+            # look for Children starting with character
+            while not node.is_expanded:
+                node = node.parent
+            for child in node.children:
+                if str(child.label).startswith(event.character.upper()):
+                    print(str(child.label))
+                    tree.select_node(child)
+                    break
+            event.stop()
 
     def clear(self):
         self.query_one(Tree).select_node(None)
@@ -110,66 +176,92 @@ class Journal(Static):
 
     BINDINGS = [
         ("c", "clear_filters", "Clear filters"),
-        ("s", "toggle_search", "Toggle search"),
+        ("/", "search", "Search"),
     ]
+
+    def __init__(self, conn: db.Connection, **kwargs) -> None:
+        self.conn = conn
+        super().__init__(**kwargs)
 
     def compose(self) -> ComposeResult:
         tree = AccountsTree(id="tree")
         tree.focus()
         yield tree
         with Vertical():
-            yield Input(id="search", placeholder="Search", classes="hide")
+            yield Input(id="search", placeholder="Search")
             # AutoComplete(
             #     Input(id="account", placeholder="Account"),
             #     Dropdown(items=items),
             #     id="autocomplete",
             # ),
-            table = DataTable(id="postings")
-            table.zebra_stripes = True
-            table.cursor_type = "row"
-            yield table
-            yield Markdown("""# Transaction""", id="details")
+            postings = PostingsTable(self.conn, id="postings")
+            postings.focus()
+            postings.abbr_accounts = True
+            yield postings
+
+            yield PostingsTable(self.conn, id="details")
 
     def on_mount(self):
-        table = self.query_one(DataTable)
-        table.add_columns("Date", "Payee/Description", "Account", "Amount")
         self.load_data()
 
     def on_tree_node_selected(self, event: Tree.NodeSelected):
         self.account_selected = event.node.data
         self.load_data()
 
-    def on_input_changed(self):
-        table = self.query_one(DataTable)
-        table.clear()
-        self.load_data()
+    def on_input_changed(self, event: Input.Changed):
+        if event.input.id == "search":
+            self.load_data()
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "escape":
+            # Progressively close bits
+            table = self.query_one("#details", PostingsTable)
+            input = self.query_one("#search", Input)
+            if table.display:
+                table.display = False
+            elif input.display:
+                input.display = False
+                input.value = ""
+                if input.has_focus:
+                    self.query_one("#postings", PostingsTable).focus()
 
     def on_input_submitted(self, event: Input.Submitted):
         if event.input.id == "account":
             self.load_data()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected):
-        self.query_one("#details").add_class("show")
+        if event.data_table.id == "postings":
+            self.display_row(event.cursor_row)
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted):
-        self.query_one("#details").remove_class("show")
+        if event.data_table.id == "postings":
+            table = self.query_one("#details", PostingsTable)
+            if table.display:
+                self.display_row(event.cursor_row)
+
+    def display_row(self, cursor_row: int):
+        postings = self.query_one("#postings", PostingsTable)
+        posting = postings.postings[cursor_row]
+
+        table = self.query_one("#details", PostingsTable)
+        table.display = True
+        with self.conn.begin() as tx:
+            postings = list(
+                tx.query(models.Posting)
+                .filter_by(transaction_id=posting.transaction_id)
+                .order_by("amount")
+            )
+            table.postings = postings
 
     def load_data(self):
-        input_search = self.query_one("Input#search")
-        if "show" in input_search.classes:
-            text_filter = input_search.value
-        else:
-            text_filter = None
-        cfg = config.load()
-        conn = db.connect(cfg.data)
-        with conn.begin() as tx:
+        input_search = self.query_one("#search", Input)
+        text_filter = input_search.value if input_search.display else None
+        with self.conn.begin() as tx:
             q = tx.query(models.Posting).order_by("timestamp DESC").limit(400)
             if self.account_selected is not None:
                 account_ids = self.account_selected.descendant_ids
                 q = q.filter(db.in_("account_id", account_ids))
-            # account = tx.query(models.Account).first(name=account_filter)
-            # if account:
-            #     q = q.filter(db.eq("account_id", account.id))
+
             if text_filter:
                 filter = db.or_(
                     db.like("payee", f"%{text_filter}%"),
@@ -177,29 +269,13 @@ class Journal(Static):
                 )
                 q = q.filter(filter)
 
-            rows = [
-                [
-                    # Use Text explicitly to avoid parsing as markdown
-                    Text(posting.timestamp.strftime("%Y-%m-%d")),
-                    Text(f"{posting.payee or ''} {posting.description or ''}".strip()),
-                    Text(tx.query(models.Account).one(id=posting.account_id).name),
-                    Text(
-                        utils.format_amount(posting.amount, posting.currency),
-                        justify="right",
-                    ),
-                ]
-                for posting in list(q)
-            ]
-        table = self.query_one(DataTable)
-        table.clear()
-        table.add_rows(rows)
+            table = self.query_one("#postings", PostingsTable)
+            table.postings = list(q)
 
-    def action_toggle_search(self) -> None:
-        input_search = self.query_one("Input#search")
-        input_search.toggle_class("hide", "show")
-        if "show" in input_search.classes:
-            input_search.focus()
-        self.load_data()
+    def action_search(self) -> None:
+        input_search = self.query_one("#search", Input)
+        input_search.display = True
+        input_search.focus()
 
     def action_clear_filters(self) -> None:
         tree = self.query_one(AccountsTree)
@@ -219,16 +295,15 @@ class GoldApp(App):
     ]
     CSS_PATH = "gold.css"
 
+    def __init__(self, **kwargs):
+        cfg = config.load()
+        self.conn = db.connect(cfg.data)
+        super().__init__(**kwargs)
+
     def compose(self) -> ComposeResult:
         """Create child widgets for the app."""
         yield Header()
-        yield Tabs(
-            Tab("Journal", id="journal"),
-            Tab("Balance Sheet", id="balance"),
-        )
-        with ContentSwitcher():
-            yield Journal(id="journal")
-            yield Label("TODO", id="balance")
+        yield Journal(self.conn, id="journal")
         yield Footer()
 
     def on_tabs_tab_activated(self, event: Tabs.TabActivated):

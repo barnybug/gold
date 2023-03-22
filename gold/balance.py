@@ -25,6 +25,7 @@ from . import data
 from . import db
 from . import models
 from . import plugins
+from .ui import PostingsTable
 from . import utils
 
 
@@ -106,56 +107,6 @@ class PostingEditor(Screen):
         self.post_message(self.Submitted(posting))
 
 
-class PostingsTable(DataTable):
-    postings = reactive(list[models.Posting])
-
-    def __init__(self, conn: db.Connection, **kwargs) -> None:
-        self.conn = conn
-        super().__init__(**kwargs)
-
-    def on_mount(self):
-        self.add_columns("Date", "Payee/Description", "Account", "Amount", "From")
-        return super().on_mount()
-
-    def watch_postings(self, postings: list[models.Posting]):
-        self.clear()
-        with self.conn.begin() as tx:
-            rows = [
-                [
-                    # Use Text explicitly to avoid parsing as markdown
-                    Text(posting.timestamp.strftime("%Y-%m-%d %H:%M:%S")),
-                    Text(f"{posting.payee or ''} {posting.description or ''}".strip()),
-                    Text(
-                        tx.query(models.Account).one(id=posting.account_id).name
-                        if posting.account_id
-                        else ""
-                    ),
-                    Text(
-                        utils.format_amount(posting.amount, posting.currency),
-                        justify="right",
-                    ),
-                    Text("Suggested" if posting.id is None else "Existing"),
-                ]
-                for posting in postings
-            ]
-        self.add_rows(rows)
-
-
-# class ReadonlyPosting(Posting):
-#     def __init__(self, posting: models.Posting, account: models.Account, **kwargs):
-#         self.posting = posting
-#         self.account = account
-#         super().__init__(**kwargs)
-
-#     def compose(self) -> ComposeResult:
-#         yield Label(self.account.name, id="account")
-#         yield Label(self.posting.timestamp.strftime("%Y-%m-%d %H:%M:%S"), id="date")
-#         yield Label(self.posting.payee, id="payee")
-#         yield Label(self.posting.description, id="description")
-#         yield Label(str(self.posting.amount), id="amount")
-#         yield Label(self.posting.currency, id="currency")
-
-
 FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -176,13 +127,16 @@ class BalanceApp(App):
         self.conn = db.connect(self.cfg.data)
         self.journal = data.Journal.open(self.cfg)
 
+    def source_column(self, posting):
+        return Text("Suggested" if posting.id is None else "Existing")
+
     def compose(self) -> ComposeResult:
         """Create child widgets for the app."""
         yield Header()
         yield Label("text", id="pending")
-        table = PostingsTable(self.conn, id="postings")
-        table.zebra_stripes = True
-        table.cursor_type = "row"
+        table = PostingsTable(
+            self.conn, extra_columns={"From": self.source_column}, id="postings"
+        )
         table.focus(True)
         yield table
         yield Label("", id="remainder")
@@ -210,8 +164,7 @@ class BalanceApp(App):
             buttons.visible = False
             return
 
-        with self.conn.begin() as tx:
-            self.update_postings(self.proposal.postings)
+        self.update_postings(self.proposal.postings)
 
     def update_postings(self, postings: list[models.Posting]):
         table = self.query_one(PostingsTable)
@@ -222,7 +175,7 @@ class BalanceApp(App):
 
         ok = self.query_one("#ok", Button)
         label.set_class(total.is_zero(), "zero")
-        ok.disabled = not total.is_zero()
+        ok.disabled = not (postings) or not total.is_zero()
 
     def on_button_pressed(self, event: Button.Pressed):
         if event.button.id == "skip":
@@ -331,7 +284,6 @@ class BalanceApp(App):
             self.next_proposal()
 
     def action_skip(self):
-        self.proposals = []
         self.next_proposal()
 
     def action_quit(self) -> None:

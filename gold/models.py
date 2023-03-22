@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+import re
 from typing import NamedTuple, Optional
 
 
@@ -8,6 +9,10 @@ class Account(NamedTuple):
     name: str
     opened: Optional[datetime] = None
     closed: Optional[datetime] = None
+
+    @property
+    def abbr(self):
+        return re.sub(r"(\w)\w+:", r"\1:", self.name)
 
 
 class Posting(NamedTuple):

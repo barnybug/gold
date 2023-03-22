@@ -9,7 +9,7 @@ def _check(tx: db.Transaction, description: str, sql: str):
         return
     print(f"FAILED: {description}")
     for row in rows:
-        print(f"{description} id: {row[0]}")
+        print(f"{description} {row}")
 
 
 def _count(tx: db.Transaction, table: str):
@@ -71,7 +71,7 @@ WHERE a.opened IS NOT NULL AND p.timestamp < a.opened
         tx,
         "postings post closed accounts",
         """
-SELECT p.id
+SELECT a.name, p.id, p.timestamp, p.payee, p.description, p.amount
 FROM postings p
 JOIN accounts a
 ON p.account_id=a.id
@@ -83,7 +83,7 @@ WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
         tx,
         "zero closing balance",
         """
-SELECT a.id, p.currency, p.amount
+SELECT a.name
 FROM postings p
 JOIN accounts a
 ON p.account_id=a.id
