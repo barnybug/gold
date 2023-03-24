@@ -5,6 +5,7 @@ import string
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual import events
+from textual.coordinate import Coordinate
 from textual.widgets import (
     ContentSwitcher,
     DataTable,
@@ -99,10 +100,29 @@ class PostingsTable(DataTable):
         with self.conn.begin() as tx:
 
             def account_name(posting):
+                if posting.account_id is None:
+                    return ""
                 account = tx.query(models.Account).one(id=posting.account_id)
                 if self.abbr_accounts:
                     return account.abbr
                 return account.name
+
+            def format_amount(p):
+                if (p.amount, p.currency) != (p.cost_amount, p.cost_currency):
+                    return Text.assemble(
+                        utils.format_amount(p.amount, p.currency),
+                        " ",
+                        (
+                            utils.format_amount(p.cost_amount, p.cost_currency),
+                            "grey53",
+                        ),
+                        justify="right",
+                    )
+
+                return Text(
+                    utils.format_amount(p.amount, p.currency),
+                    justify="right",
+                )
 
             rows = [
                 [
@@ -113,16 +133,17 @@ class PostingsTable(DataTable):
                         emoji=False,
                     ),
                     Text(account_name(posting)),
-                    Text(
-                        utils.format_amount(posting.amount, posting.currency),
-                        justify="right",
-                    ),
+                    format_amount(posting),
                 ]
                 + [fn(posting) for fn in self.extra_columns.values()]
                 for posting in postings
             ]
+        row = self.cursor_row
+        if row >= len(rows):
+            row = max(len(rows) - 1, 0)
         self.clear()
         self.add_rows(rows)
+        self.cursor_coordinate = Coordinate(row, 0)
 
 
 class AccountsTree(Static):
@@ -155,16 +176,15 @@ class AccountsTree(Static):
 
     def on_key(self, event: events.Key) -> None:
         if event.character and event.character in string.ascii_letters:
+            c = event.character.upper()
             tree = self.query_one(Tree)
-            node = tree.cursor_node or tree.root
-            # look for Children starting with character
-            while not node.is_expanded:
-                node = node.parent
-            for child in node.children:
-                if str(child.label).startswith(event.character.upper()):
-                    print(str(child.label))
-                    tree.select_node(child)
+            line = tree.cursor_line
+            for line in range(tree.cursor_line + 1, tree.last_line + 1):
+                node = tree.get_node_at_line(line)
+                if str(node.label).startswith(c):
+                    tree.select_node(node)
                     break
+
             event.stop()
 
     def clear(self):
@@ -294,6 +314,7 @@ class GoldApp(App):
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
+    TITLE = "Gold"
 
     def __init__(self, **kwargs):
         cfg = config.load()

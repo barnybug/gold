@@ -47,7 +47,7 @@ CURRENCIES = {
 
 def format_amount(amount: Decimal, currency: str):
     if symbol := CURRENCIES.get(currency):
-        sign = "-" if amount.is_signed() else " "
+        sign = "-" if amount.is_signed() else ""
         n = format(abs(amount), ".2f")
         return f"{sign}{symbol}{n}"
     return f"{amount} {currency}"

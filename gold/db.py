@@ -243,7 +243,8 @@ sqlite3.register_adapter(Decimal, adapt_decimal)
 
 def convert_decimal(val):
     """Convert from db to Decimal object."""
-    return Decimal(val.decode("utf-8")) / 100
+    # scaleb maintains sigfigs 200->2.00
+    return Decimal(val.decode("utf-8")).scaleb(-2)
 
 
 sqlite3.register_converter("DECIMALINT", convert_decimal)

@@ -5,6 +5,7 @@ from typing import Optional
 
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.coordinate import Coordinate
 from textual.screen import Screen
 from textual.message import Message
 from textual.widgets import (
@@ -48,6 +49,8 @@ class PostingEditor(Screen):
     BINDINGS = [
         ("escape", "app.pop_screen", "Pop screen"),
         ("enter", "submitted", "Pop screen"),
+        ("down", "app.focus_next", ""),
+        ("up", "app.focus_previous", ""),
     ]
 
     class Submitted(Message):
@@ -61,30 +64,53 @@ class PostingEditor(Screen):
         super().__init__(**kwargs)
 
     def compose(self) -> ComposeResult:
-        yield Static("Edit Posting", id="title")
-        with self.conn.begin() as tx:
-            self.account = (
-                tx.query(models.Account).one(id=self.posting.account_id)
-                if self.posting.account_id
-                else None
-            )
-            accounts = list(
-                tx.query(models.Account).filter_by(closed=None).order_by("name")
-            )
+        yield Static("[b]Edit Posting[/]")
+        with Container(id="container"):
+            with self.conn.begin() as tx:
+                self.account = (
+                    tx.query(models.Account).one(id=self.posting.account_id)
+                    if self.posting.account_id
+                    else None
+                )
+                accounts = list(
+                    tx.query(models.Account).filter_by(closed=None).order_by("name")
+                )
 
-        input = Input(self.account.name if self.account else "", id="account")
-        input.focus()
-        items = [DropdownItem(account.name) for account in accounts]
-        yield AutoComplete(input, Dropdown(items=items))
-        yield Input(self.posting.timestamp.strftime(FORMAT), id="date")
-        yield Input(self.posting.payee, id="payee")
-        yield Input(self.posting.description, id="description")
-        yield Input(str(self.posting.amount), id="amount")
-        yield Input(self.posting.currency, id="currency")
+            yield Label("Date")
+            yield Input(self.posting.timestamp.strftime(FORMAT), id="date")
+            yield Label("Account")
+            input = Input(self.account.name if self.account else "", id="account")
+            items = [DropdownItem(account.name) for account in accounts]
+            yield AutoComplete(input, Dropdown(items=items))
+            yield Label("Payee")
+            yield Input(self.posting.payee, id="payee")
+            yield Label("Description")
+            yield Input(self.posting.description, id="description")
+            yield Label("Amount")
+            yield Input(str(self.posting.amount), id="amount")
+            yield Label("Currency")
+            yield Input(self.posting.currency, id="currency")
+            yield Label("Cost Amount")
+            yield Input(str(self.posting.cost_amount), id="cost_amount")
+            yield Label("Cost Currency")
+            yield Input(self.posting.cost_currency, id="cost_currency")
+
+    def on_mount(self):
+        self.query(Input).first().focus()
 
     def on_input_changed(self, event: Input.Changed):
-        with self.conn.begin() as tx:
-            self.account = tx.query(models.Account).first(name=event.value)
+        if event.input.id == "account":
+            with self.conn.begin() as tx:
+                self.account = tx.query(models.Account).first(name=event.value)
+        elif event.input.id in ("amount", "cost_amount", "currency", "cost_currency"):
+            a = self.query_one("#amount", Input)
+            c = self.query_one("#currency", Input)
+            ca = self.query_one("#cost_amount", Input)
+            cc = self.query_one("#cost_currency", Input)
+            if event.input.id == "amount" and c.value == cc.value:
+                ca.value = event.value
+            elif event.input.id == "cost_amount" and c.value == cc.value:
+                a.value = event.value
 
     def on_input_submitted(self, event: Input.Submitted):
         self.action_submitted()
@@ -92,6 +118,8 @@ class PostingEditor(Screen):
     def action_submitted(self):
         amount = Decimal(self.query_one("#amount", Input).value)
         currency = self.query_one("#currency", Input).value
+        cost_amount = Decimal(self.query_one("#cost_amount", Input).value)
+        cost_currency = self.query_one("#cost_currency", Input).value
         posting = models.Posting(
             id=None,
             timestamp=datetime.strptime(self.query_one("#date", Input).value, FORMAT),
@@ -101,8 +129,8 @@ class PostingEditor(Screen):
             description=self.query_one("#description", Input).value,
             amount=amount,
             currency=currency,
-            cost_amount=amount,
-            cost_currency=currency,
+            cost_amount=cost_amount,
+            cost_currency=cost_currency,
         )
         self.post_message(self.Submitted(posting))
 
@@ -113,12 +141,13 @@ FORMAT = "%Y-%m-%d %H:%M:%S"
 class BalanceApp(App):
     BINDINGS = [
         ("a", "add_row", "Add row"),
-        ("d", "delete_row", "Delete row"),
+        ("backspace", "delete_row", "Delete row"),
         ("o", "ok", "OK"),
         ("s", "skip", "Skip"),
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
+    TITLE = "Gold - Balance"
 
     def __init__(self):
         super().__init__()
@@ -151,7 +180,6 @@ class BalanceApp(App):
         self.next_proposal()
 
     def next_proposal(self):
-        table = self.query_one(PostingsTable)
         if self.proposals:  # get next
             self.proposal = self.proposals.pop(0)
         elif self.suggest_proposals():
@@ -159,23 +187,32 @@ class BalanceApp(App):
         else:  # done
             label = self.query_one("#pending", Label)
             label.update("Done")
-            table.visible = False
-            buttons = self.query_one("#buttons", Container)
-            buttons.visible = False
+            self.update_postings([])
             return
 
         self.update_postings(self.proposal.postings)
 
+    def validate(self, postings: list[models.Posting]) -> bool:
+        label = self.query_one("#remainder", Label)
+        if len(set(p.cost_currency for p in postings)) > 1:
+            label.update("Costs must be in a single currency")
+            return False
+        if len(postings) < 2:
+            return False
+        if any(p.account_id is None for p in postings):
+            return False
+        total = sum((p.cost_amount for p in postings), Decimal())
+        label.update("Remainder: " + utils.format_amount(total, "GBP"))
+        return total.is_zero()
+
     def update_postings(self, postings: list[models.Posting]):
         table = self.query_one(PostingsTable)
         table.postings = postings
+        valid = self.validate(postings)
         label = self.query_one("#remainder", Label)
-        total = sum((p.amount for p in postings), Decimal())
-        label.update("Remainder: " + utils.format_amount(total, "GBP"))
-
+        label.set_class(valid, "valid")
         ok = self.query_one("#ok", Button)
-        label.set_class(total.is_zero(), "zero")
-        ok.disabled = not (postings) or not total.is_zero()
+        ok.disabled = not valid
 
     def on_button_pressed(self, event: Button.Pressed):
         if event.button.id == "skip":
@@ -227,23 +264,25 @@ class BalanceApp(App):
                 for prediction in plugin.predict(tx, posting, account):
                     proposals.append(Proposal("create", [posting] + prediction))
 
-            # Last option completely manual transaction (ie no account guessed)
-            # proposals.append(
-            #     Proposal("create", [posting, balancing_posting(posting, None)])
-            # )
         self.proposals = proposals
         return True
 
     def action_add_row(self):
         table = self.query_one(PostingsTable)
-        posting = balancing_posting(table.postings, None)
-        self.update_postings(table.postings + [posting])
+        if table.postings:
+            posting = balancing_posting(table.postings, None)
+        else:
+            posting = empty_posting()
+        new_postings = table.postings + [posting]
+        self.update_postings(new_postings)
+        table.cursor_coordinate = Coordinate(len(new_postings) - 1, 0)  # select new row
 
     def action_delete_row(self):
         table = self.query_one(PostingsTable)
         postings = table.postings[:]
-        postings.pop(table.cursor_row)
-        self.update_postings(postings)
+        if postings:
+            postings.pop(table.cursor_row)
+            self.update_postings(postings)
 
     def action_ok(self):
         ok = self.query_one("#ok", Button)
@@ -266,7 +305,8 @@ class BalanceApp(App):
                     p1 = posting
                     entries.append(data.UpdateTransactionEntry(posting.key, "yes"))
 
-            action = "Pair" if all(p.id for p in table.postings) else "Balancing"
+            ids = [p.id for p in table.postings]
+            action = "Pair" if all(ids) else "Balancing" if any(ids) else "New"
             description = (
                 action
                 + " "
@@ -280,7 +320,7 @@ class BalanceApp(App):
                 description=description,
                 source={"manual": "balancing"},
             )
-
+            self.proposals = []  # clear all other suggestions
             self.next_proposal()
 
     def action_skip(self):
@@ -304,8 +344,7 @@ def prompt_account(tx: db.Transaction, prompt: str, account_id: Optional[int]):
 def balancing_posting(
     postings: list[models.Posting], account: Optional[models.Account]
 ):
-    # TODO: balancing multiple currency
-    total = sum((p.amount for p in postings), Decimal())
+    total = sum((p.cost_amount for p in postings), Decimal())
     return models.Posting(
         id=None,
         key=None,
@@ -314,9 +353,27 @@ def balancing_posting(
         payee=postings[0].payee,
         description=postings[0].description,
         amount=-total,
-        currency=postings[0].currency,
+        currency=postings[0].cost_currency,
         cost_amount=-total,
         cost_currency=postings[0].cost_currency,
+        transaction_id=None,
+        source_id=None,
+    )
+
+
+def empty_posting():
+    now = datetime.utcnow()
+    return models.Posting(
+        id=None,
+        key=None,
+        account_id=None,
+        timestamp=now,
+        payee=None,
+        description=None,
+        amount=Decimal(),
+        currency="GBP",
+        cost_amount=Decimal(),
+        cost_currency="GBP",
         transaction_id=None,
         source_id=None,
     )

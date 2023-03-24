@@ -27,9 +27,9 @@ class Plugin:
             .order_by("timestamp DESC")
         )
 
-        postings = []
         for similar in q:
             # find others in this transaction
+            postings = []
             others = tx.query(models.Posting).filter(
                 db.eq("transaction_id", similar.transaction_id),
                 db.ne("id", similar.id),
@@ -50,9 +50,9 @@ class Plugin:
                     cost_currency=other.cost_currency,
                 )
                 postings.append(p)
-            break
+            return [postings]
 
-        return [postings]
+        return []
 
 
 def create(cfg: config.Config):

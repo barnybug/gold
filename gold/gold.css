@@ -25,7 +25,11 @@
     display: none;
 }
 
-#postings {
+BalanceApp #postings {
+    height: 10;
+}
+
+Journal #postings {
     height: 100%;
 }
 
@@ -35,54 +39,14 @@
     display: none;
 }
 
-/* #account {
-    dock: right;
-} */
-
-/* Posting {
-    layout: horizontal;
-    background: $boost;
+PostingEditor #container {
+    layout: grid;
+    padding: 2;
+    grid-size: 2;
+    grid-columns: 15% 85%;
+    grid-rows: 3;
 }
 
-ReadonlyPosting {
-    border: solid;
-}
-
-Posting Input {
-    padding: 0 1;
-}
-
-Posting Label {
-    padding: 0 1;
-}
-
-Posting #account {
-    width: 30;
-}
-
-Posting #date {
-    width: 25;
-}
-
-Posting #payee {
-    width: 30;
-}
-
-Posting #description {
-    width: 30;
-}
-
-Posting #amount {
-    width: 12;
-}
-
-Posting #currency {
-    width: 8;
-}
-
-EditablePosting {
-    border: none;
-} */
 PostingsTable {
     height: 20%;
 }
@@ -100,6 +64,6 @@ PostingsTable {
     align: right middle;
 }
 
-#remainder.zero {
+#remainder.valid {
     color: green;
 }

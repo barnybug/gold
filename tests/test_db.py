@@ -22,12 +22,12 @@ def test_adapt_decimal():
 
 
 def test_convert_decimal():
-    assert db.convert_decimal(b"1") == Decimal("0.01")
-    assert db.convert_decimal(b"12") == Decimal("0.12")
-    assert db.convert_decimal(b"100") == Decimal("1.00")
-    assert db.convert_decimal(b"120") == Decimal("1.20")
-    assert db.convert_decimal(b"1000") == Decimal("10.00")
-    assert db.convert_decimal(b"1234") == Decimal("12.34")
+    assert str(db.convert_decimal(b"1")) == "0.01"
+    assert str(db.convert_decimal(b"12")) == "0.12"
+    assert str(db.convert_decimal(b"100")) == "1.00"
+    assert str(db.convert_decimal(b"120")) == "1.20"
+    assert str(db.convert_decimal(b"1000")) == "10.00"
+    assert str(db.convert_decimal(b"1234")) == "12.34"
 
 
 def test_amount(tmp_db: db.Connection):
