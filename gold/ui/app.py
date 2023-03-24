@@ -2,10 +2,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 import string
 
-from rich.text import Text
 from textual.app import App, ComposeResult
 from textual import events
-from textual.coordinate import Coordinate
 from textual.widgets import (
     ContentSwitcher,
     DataTable,
@@ -16,13 +14,14 @@ from textual.widgets import (
     Tabs,
     Tree,
 )
-from textual.reactive import reactive
 from textual.containers import Vertical
 
-from . import config
-from . import db
-from . import models
-from . import utils
+from .balance import BalanceScreen, TransactionScreen, PostingEditor
+from .postings import PostingsTable
+from .. import config
+from .. import db
+from .. import models
+from .. import utils
 
 
 @dataclass
@@ -76,76 +75,6 @@ def build_account_tree(tx: db.Transaction):
     return root
 
 
-class PostingsTable(DataTable):
-    postings = reactive(list[models.Posting])
-    abbr_accounts = reactive(False)
-
-    def __init__(self, conn: db.Connection, extra_columns={}, **kwargs) -> None:
-        self.conn = conn
-        self.extra_columns = extra_columns
-        super().__init__(**kwargs)
-
-    def on_mount(self):
-        self.zebra_stripes = True
-        self.cursor_type = "row"
-        self.add_columns(
-            "Date",
-            "[i]Payee[/] Description",
-            "Account",
-            "Amount",
-            *list(self.extra_columns.keys()),
-        )
-
-    def watch_postings(self, postings: list[models.Posting]):
-        with self.conn.begin() as tx:
-
-            def account_name(posting):
-                if posting.account_id is None:
-                    return ""
-                account = tx.query(models.Account).one(id=posting.account_id)
-                if self.abbr_accounts:
-                    return account.abbr
-                return account.name
-
-            def format_amount(p):
-                if (p.amount, p.currency) != (p.cost_amount, p.cost_currency):
-                    return Text.assemble(
-                        utils.format_amount(p.amount, p.currency),
-                        " ",
-                        (
-                            utils.format_amount(p.cost_amount, p.cost_currency),
-                            "grey53",
-                        ),
-                        justify="right",
-                    )
-
-                return Text(
-                    utils.format_amount(p.amount, p.currency),
-                    justify="right",
-                )
-
-            rows = [
-                [
-                    # Use Text explicitly to avoid parsing as markdown
-                    Text(posting.timestamp.strftime("%Y-%m-%d")),
-                    Text.from_markup(
-                        f"[i]{posting.payee or ''}[/] {posting.description or ''}".strip(),
-                        emoji=False,
-                    ),
-                    Text(account_name(posting)),
-                    format_amount(posting),
-                ]
-                + [fn(posting) for fn in self.extra_columns.values()]
-                for posting in postings
-            ]
-        row = self.cursor_row
-        if row >= len(rows):
-            row = max(len(rows) - 1, 0)
-        self.clear()
-        self.add_rows(rows)
-        self.cursor_coordinate = Coordinate(row, 0)
-
-
 class AccountsTree(Static):
     def compose(self) -> ComposeResult:
         tree = Tree("root", id="tree")
@@ -191,12 +120,32 @@ class AccountsTree(Static):
         self.query_one(Tree).select_node(None)
 
 
+def copy_postings(postings: list[models.Posting]):
+    return [
+        models.Posting(
+            id=None,
+            key=None,
+            account_id=other.account_id,
+            timestamp=other.timestamp,
+            payee=other.payee,
+            description=other.description,
+            amount=other.amount,
+            currency=other.currency,
+            cost_amount=other.cost_amount,
+            cost_currency=other.cost_currency,
+        )
+        for other in postings
+    ]
+
+
 class Journal(Static):
     account_selected: Account | None = None
 
     BINDINGS = [
-        ("c", "clear_filters", "Clear filters"),
+        ("b", "push_screen('balance')", "Balance screen"),
+        ("c", "copy_transaction", "Copy transaction"),
         ("/", "search", "Search"),
+        ("escape", "escape", "Clear filters"),
     ]
 
     def __init__(self, conn: db.Connection, **kwargs) -> None:
@@ -251,33 +200,39 @@ class Journal(Static):
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected):
         if event.data_table.id == "postings":
-            self.display_row(event.cursor_row)
+            self.display_row()
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted):
         if event.data_table.id == "postings":
             table = self.query_one("#details", PostingsTable)
             if table.display:
-                self.display_row(event.cursor_row)
+                self.display_row()
 
-    def display_row(self, cursor_row: int):
-        postings = self.query_one("#postings", PostingsTable)
-        posting = postings.postings[cursor_row]
-
-        table = self.query_one("#details", PostingsTable)
-        table.display = True
+    def current_transaction(self):
+        table = self.query_one("#postings", PostingsTable)
+        posting = table.postings[table.cursor_row]
         with self.conn.begin() as tx:
             postings = list(
                 tx.query(models.Posting)
                 .filter_by(transaction_id=posting.transaction_id)
                 .order_by("amount")
             )
-            table.postings = postings
+            return postings
+
+    def display_row(self):
+        table = self.query_one("#details", PostingsTable)
+        table.postings = self.current_transaction()
+        table.display = True
 
     def load_data(self):
         input_search = self.query_one("#search", Input)
         text_filter = input_search.value if input_search.display else None
         with self.conn.begin() as tx:
-            q = tx.query(models.Posting).order_by("timestamp DESC").limit(400)
+            q = (
+                tx.query(models.Posting)
+                .order_by("timestamp DESC, transaction_id DESC")
+                .limit(400)
+            )
             if self.account_selected is not None:
                 account_ids = self.account_selected.descendant_ids
                 q = q.filter(db.in_("account_id", account_ids))
@@ -297,13 +252,22 @@ class Journal(Static):
         input_search.display = True
         input_search.focus()
 
-    def action_clear_filters(self) -> None:
-        tree = self.query_one(AccountsTree)
-        tree.clear()
-        self.account_selected = None
-        input_search = self.query_one("Input#search")
-        input_search.value = ""
-        self.load_data()
+    def action_copy_transaction(self) -> None:
+        screen = TransactionScreen()
+        screen.postings = copy_postings(self.current_transaction())
+        self.app.push_screen(screen)
+
+    def action_escape(self) -> None:
+        # Progressively close bits
+        table = self.query_one("#details", PostingsTable)
+        input = self.query_one("#search", Input)
+        if table.display:
+            table.display = False
+        elif input.display:
+            input.display = False
+            input.value = ""
+            if input.has_focus:
+                self.query_one("#postings", PostingsTable).focus()
 
 
 class GoldApp(App):
@@ -314,6 +278,9 @@ class GoldApp(App):
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
+    SCREENS = {
+        "balance": BalanceScreen(),
+    }
     TITLE = "Gold"
 
     def __init__(self, **kwargs):

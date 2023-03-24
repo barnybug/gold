@@ -20,14 +20,15 @@ class Plugin:
             tx.query(models.Posting)
             .filter(
                 db.eq("account_id", posting.account_id),
-                db.eq("payee", posting.payee),
-                db.eq("description", posting.description),
+                db.eq("COALESCE(payee,'')", posting.payee or ""),
+                db.eq("COALESCE(description,'')", posting.description or ""),
                 db.ne("transaction_id", None),
             )
             .order_by("timestamp DESC")
         )
 
         for similar in q:
+            print("similar", similar)
             # find others in this transaction
             postings = []
             others = tx.query(models.Posting).filter(
@@ -35,6 +36,7 @@ class Plugin:
                 db.ne("id", similar.id),
             )
             others = list(others)
+            print("others", others)
             for other in others:
                 amount = -posting.amount if len(others) == 1 else other.amount
                 p = models.Posting(

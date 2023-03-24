@@ -83,7 +83,7 @@ WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
         tx,
         "zero closing balance",
         """
-SELECT a.name
+SELECT a.name, SUM(p.amount)
 FROM postings p
 JOIN accounts a
 ON p.account_id=a.id

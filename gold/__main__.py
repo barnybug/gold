@@ -4,12 +4,12 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from . import balance
 from . import checks
 from . import config
 from . import db
 from . import data
 from . import ui
+from .ui.app import GoldApp
 
 
 class Commands:
@@ -40,26 +40,19 @@ class Commands:
                 for i, log in enumerate(journal):
                     print(f"{i:05d}: {log.timestamp}: {log.description}")
 
-    def balance(self, args):
-        app = balance.BalanceApp()
-        app.run()
-
     def check(self, args):
         conn = db.connect(self.cfg.data)
         with conn.begin() as tx:
             checks.integrity(tx)
 
     def ui(self, args):
-        app = ui.GoldApp()
+        app = GoldApp()
         app.run()
 
     def create_parser(self):
         parser = argparse.ArgumentParser()
         parser.add_argument("-l", "--log-level", type=str)
         subparsers = parser.add_subparsers(required=True)
-
-        balance_parser = subparsers.add_parser("balance")
-        balance_parser.set_defaults(func=self.balance)
 
         check_parser = subparsers.add_parser("check")
         check_parser.set_defaults(func=self.check)

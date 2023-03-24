@@ -146,6 +146,7 @@ class Source:
                     entries.append(entry)
 
         entries = data.dedup_entries(tx, entries)
+        print("%d entries" % len(entries))
         if not entries:
             return utils.ImportStats()
 
