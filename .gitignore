@@ -1,5 +1,3 @@
 documents/
 data/
 data.backup/
-*.pickle
-*.state

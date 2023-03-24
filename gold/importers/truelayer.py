@@ -87,7 +87,7 @@ class Source:
     def __init__(self, cfg: config.Config, key: str):
         self.cfg = cfg
         self.key = key
-        self.state_path = Path(f"truelayer.{key}.state")
+        self.state_path = cfg.data / f"truelayer.{key}.state"
         if self.state_path.exists():
             self._load_state()
         else:

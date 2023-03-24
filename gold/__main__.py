@@ -105,6 +105,12 @@ def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
 
 
 def backup_and_replace(old: Path, new: Path):
+    # Copy other files over
+    for path in old.iterdir():
+        if path.name in ("journal.tx", "gold.db"):
+            continue
+        shutil.copy(path, new)
+
     # Backup old data directory
     backup_path = old.with_suffix(".backup")
     if backup_path.exists():

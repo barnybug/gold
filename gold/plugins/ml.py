@@ -21,8 +21,8 @@ def transaction(query):
 
 
 class Plugin:
-    def __init__(self):
-        self.model_path = Path("classifier.pickle")
+    def __init__(self, cfg: config.Config):
+        self.model_path = cfg.data / "classifier.pickle"
         self.model = None
 
     def _features(self, posting):
@@ -100,5 +100,5 @@ class Plugin:
 
 
 def create(cfg: config.Config):
-    plugin = Plugin()
+    plugin = Plugin(cfg)
     return plugin
