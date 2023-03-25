@@ -102,28 +102,16 @@ class UpdateTransactionEntry(NamedTuple):
         return tx.update(posting, ["transaction_id"])
 
 
-class OpenAccountEntry(NamedTuple):
-    account: str
-    opened: datetime
+class UpdateAccountEntry(NamedTuple):
+    name: str
+    updates: dict
 
     def apply(
         self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
     ):
-        account = tx.query(models.Account).lookup(name=self.account)
-        account = account._replace(opened=self.opened)
-        return tx.update(account, ["opened"])
-
-
-class CloseAccountEntry(NamedTuple):
-    account: str
-    closed: datetime
-
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
-        account = tx.query(models.Account).lookup(name=self.account)
-        account = account._replace(closed=self.closed)
-        return tx.update(account, ["closed"])
+        account = tx.query(models.Account).lookup(name=self.name)
+        account = account._replace(**self.updates)
+        return tx.update(account, self.updates.keys())
 
 
 @dataclass

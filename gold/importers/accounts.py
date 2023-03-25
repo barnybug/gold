@@ -29,15 +29,18 @@ class Importer:
             dates = []
             for row in reader:
                 account_name = row[account_col]
+                updates = {}
                 if open_col and row[open_col]:
                     opened = utils.parse_timestamp(row[open_col])
                     dates.append(opened)
-                    entry = data.OpenAccountEntry(account_name, opened)
-                    entries.append(entry)
+                    updates["opened"] = opened
                 if close_col and row[close_col]:
                     closed = utils.parse_timestamp(row[close_col])
                     dates.append(closed)
-                    entry = data.CloseAccountEntry(account_name, closed)
+                    updates["closed"] = closed
+
+                if updates:
+                    entry = data.UpdateAccountEntry(account_name, updates)
                     entries.append(entry)
 
             if not entries:
