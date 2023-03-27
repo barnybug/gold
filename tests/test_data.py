@@ -1,33 +1,10 @@
-from datetime import datetime
 from decimal import Decimal
-
-import pytest
 
 from gold import data
 from gold import db
 from gold import models
 
-
-@pytest.fixture
-def tmp_journal(tmp_path):
-    return data.Journal(tmp_path)
-
-
-def sample_posting(seq: int):
-    return models.Posting(
-        id=None,
-        timestamp=datetime(2023, seq, 2, 3, 4, 5),
-        key=None,
-        account_id=None,
-        payee="Payee",
-        description="Description %s" % seq,
-        amount=Decimal("%s.99" % seq),
-        currency="GBP",
-        cost_amount=Decimal("%s.99" % seq),
-        cost_currency="USD",
-        transaction_id=None,
-        source_id=None,
-    )
+from .helpers import sample_posting
 
 
 def test_write(tmp_db: db.Connection, tmp_journal: data.Journal):

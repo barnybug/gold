@@ -102,6 +102,21 @@ class UpdateTransactionEntry(NamedTuple):
         return tx.update(posting, ["transaction_id"])
 
 
+class GetTransactionEntry(NamedTuple):
+    key: bytes
+    transaction: str
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        # Lookup existing transaction
+        posting = tx.query(models.Posting).first(key=self.key)
+        if not posting:
+            raise ValueError(f"Missing posting referenced in transaction")
+        tx_lookup[self.transaction] = posting.transaction_id
+        return 0
+
+
 class UpdateAccountEntry(NamedTuple):
     name: str
     updates: dict
@@ -112,6 +127,33 @@ class UpdateAccountEntry(NamedTuple):
         account = tx.query(models.Account).lookup(name=self.name)
         account = account._replace(**self.updates)
         return tx.update(account, self.updates.keys())
+
+
+class UpdatePostingEntry(NamedTuple):
+    key: bytes
+    updates: dict
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        posting = tx.query(models.Posting).one(key=self.key)
+        updates = dict(self.updates)
+        if "account" in updates:
+            name = updates.pop("account")
+            account = tx.query(models.Account).lookup(name=name)
+            updates["account_id"] = account.id
+        posting = posting._replace(**updates)
+        return tx.update(posting, updates.keys())
+
+
+class DeletePostingEntry(NamedTuple):
+    key: bytes
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        posting = tx.query(models.Posting).one(key=self.key)
+        return tx.delete(posting)
 
 
 @dataclass

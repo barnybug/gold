@@ -53,6 +53,42 @@ def format_amount(amount: Decimal, currency: str):
     return f"{amount} {currency}"
 
 
+class Position(dict[str, Decimal]):
+    """Representation of a collection of currencies/holdings"""
+
+    def __iadd__(self, b: "Position") -> "Position":
+        for key, value in b.items():
+            if key in self:
+                self[key] += value
+            else:
+                self[key] = value
+        return self
+
+    def __isub__(self, b: "Position") -> "Position":
+        for key, value in b.items():
+            if key in self:
+                self[key] -= value
+            else:
+                self[key] = -value
+        return self
+
+    def __add__(self, b: "Position") -> "Position":
+        ret = Position(self)
+        ret += b
+        return ret
+
+    def __sub__(self, b: "Position") -> "Position":
+        ret = Position(self)
+        ret -= b
+        return ret
+
+    @property
+    def partition(self):
+        currencies = [key for key in self.keys() if len(key) == 3]
+        others = [key for key in self.keys() if len(key) != 3]
+        return currencies, others
+
+
 FORMATS = [
     "%Y-%m-%dT%H:%M:%S.%f%z",
     "%Y-%m-%dT%H:%M:%S%z",

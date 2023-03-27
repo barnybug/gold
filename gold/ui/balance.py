@@ -3,7 +3,6 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from rich.text import Text
 from textual.app import ComposeResult
 from textual.coordinate import Coordinate
 from textual.screen import Screen
@@ -18,7 +17,7 @@ from textual.widgets import (
     Static,
 )
 from textual.containers import Container
-from textual.reactive import reactive
+from textual.reactive import var
 from textual_autocomplete import AutoComplete, Dropdown, DropdownItem
 
 from .. import config
@@ -27,7 +26,7 @@ from .. import db
 from .. import models
 from .. import plugins
 from .. import utils
-from .postings import PostingsTable
+from .postings import BalancingTable
 
 
 @dataclass
@@ -119,9 +118,9 @@ class PostingEditor(Screen):
         cost_amount = Decimal(self.query_one("#cost_amount", Input).value)
         cost_currency = self.query_one("#cost_currency", Input).value
         posting = models.Posting(
-            id=None,
+            id=self.posting.id,
             timestamp=datetime.strptime(self.query_one("#date", Input).value, FORMAT),
-            key=None,
+            key=self.posting.key,
             account_id=self.account.id if self.account else None,
             payee=self.query_one("#payee", Input).value,
             description=self.query_one("#description", Input).value,
@@ -129,9 +128,11 @@ class PostingEditor(Screen):
             currency=currency,
             cost_amount=cost_amount,
             cost_currency=cost_currency,
+            transaction_id=self.posting.transaction_id,
         )
+        self.app.pop_screen()
         # Post submitted to calling screen
-        self.app.screen_stack[-2].post_message(self.Submitted(posting))
+        self.app.screen.post_message(self.Submitted(posting))
 
 
 FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -146,22 +147,18 @@ class TransactionScreen(Screen):
     ]
     TITLE = "Gold - Balance"
 
-    postings = reactive(list[models.Posting])
+    # Contains original (unmodified) postings
+    postings = var(list[models.Posting])
 
-    def __init__(self):
+    def __init__(self, cfg: config.Config, conn: db.Connection):
         super().__init__()
-        self.cfg = config.load()
-        self.conn = db.connect(self.cfg.data)
+        self.cfg = cfg
+        self.conn = conn
         self.journal = data.Journal.open(self.cfg)
-
-    def source_column(self, posting):
-        return Text("Suggested" if posting.id is None else "Existing")
 
     def compose(self) -> ComposeResult:
         yield Header()
-        table = PostingsTable(
-            self.conn, extra_columns={"From": self.source_column}, id="postings"
-        )
+        table = BalancingTable(self.conn, id="postings")
         table.focus(True)
         yield table
         yield Label("", id="remainder")
@@ -201,7 +198,7 @@ class TransactionScreen(Screen):
     def watch_postings(self, postings: list[models.Posting]):
         if not self.is_attached:
             return
-        table = self.query_one(PostingsTable)
+        table = self.query_one(BalancingTable)
         table.postings = postings
         valid = self.validate(postings)
         label = self.query_one("#remainder", Label)
@@ -216,78 +213,114 @@ class TransactionScreen(Screen):
             self.action_add_row()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected):
-        table = self.query_one(PostingsTable)
+        table = self.query_one(BalancingTable)
         posting = table.postings[event.cursor_row]
-        if posting.id is None:
-            editor = PostingEditor(self.conn, posting)
-            self.app.push_screen(editor)
+        editor = PostingEditor(self.conn, posting)
+        self.app.push_screen(editor)
 
     def on_posting_editor_submitted(self, event: PostingEditor.Submitted):
-        self.app.pop_screen()
-        table = self.query_one(PostingsTable)
+        table = self.query_one(BalancingTable)
         postings = table.postings[:]
         postings[table.cursor_row] = event.posting
-        self.postings = postings
+        self.watch_postings(postings)
 
     def action_add_row(self):
-        table = self.query_one(PostingsTable)
+        table = self.query_one(BalancingTable)
         if table.postings:
             posting = balancing_posting(table.postings, None)
         else:
             posting = empty_posting()
         new_postings = table.postings + [posting]
-        self.postings = new_postings
+        self.watch_postings(new_postings)
         table.cursor_coordinate = Coordinate(len(new_postings) - 1, 0)  # select new row
 
     def action_delete_row(self):
-        table = self.query_one(PostingsTable)
+        table = self.query_one(BalancingTable)
         postings = table.postings[:]
         if postings:
             postings.pop(table.cursor_row)
-            self.postings = postings
+            self.watch_postings(postings)
 
     def action_ok(self):
         ok = self.query_one("#ok", Button)
         if ok.disabled:  # unbalanced
             return
+        table = self.query_one(BalancingTable)
         with self.conn.begin() as tx:
-            table = self.query_one(PostingsTable)
-            entries = []
-
-            # new postings
-            for posting in table.postings:
-                if posting.id is None:
-                    account = tx.query(models.Account).one(id=posting.account_id)
-                    posting = posting._replace(key=data.unique_key())
-                    entries.append(data.AddPostingEntry(posting, account.name, "yes"))
-
-            # pairings
-            for posting in table.postings:
-                if posting.id is not None:
-                    entries.append(data.UpdateTransactionEntry(posting.key, "yes"))
-
-            ids = [p.id for p in table.postings]
-            action = "Pair" if all(ids) else "Balancing" if any(ids) else "New"
-            description = (
-                action
-                + " "
-                + ", ".join(
-                    f"{p.description!r} {p.currency} {p.amount}" for p in table.postings
-                )
-            )
-            self.journal.log(
-                tx,
-                entries,
-                description=description,
-                source={"manual": "balancing"},
-            )
-            self.transaction_done()
+            apply_postings_changes(tx, self.journal, self.postings, table.postings)
+        self.transaction_done()
 
     def transaction_done(self):
         self.app.pop_screen()
 
     def action_quit(self) -> None:
         self.exit()
+
+
+def apply_postings_changes(
+    tx: db.Transaction,
+    journal: data.Journal,
+    old: list[models.Posting],
+    new: list[models.Posting],
+):
+    entries = []
+    new_ids = {p.id for p in new}
+    transaction_ids = {p.transaction_id for p in new if p.transaction_id}
+
+    if None in new_ids and transaction_ids:
+        # creating new postings onto an existing transaction (not pairing)
+        posting = next(p for p in new if p.transaction_id)
+        entries.append(data.GetTransactionEntry(posting.key, "yes"))
+
+    for posting in new:
+        if posting.id is None:
+            # create
+            account = tx.query(models.Account).one(id=posting.account_id)
+            posting = posting._replace(key=data.unique_key())
+            entries.append(data.AddPostingEntry(posting, account.name, "yes"))
+        else:
+            old_posting = next(p for p in old if p.id == posting.id)
+            if old_posting != posting:
+                updates = {
+                    posting._fields[i]: posting[i]
+                    for i in range(len(posting))
+                    if old_posting[i] != posting[i]
+                }
+                if "account_id" in updates:
+                    account_id = updates.pop("account_id")
+                    account = tx.query(models.Account).one(id=account_id)
+                    updates["account"] = account.name
+                entries.append(data.UpdatePostingEntry(posting.key, updates))
+
+            if posting.transaction_id is None:
+                # updating existing onto a transaction
+                entries.append(data.UpdateTransactionEntry(posting.key, "yes"))
+
+    # removals from transaction
+    for posting in old:
+        if posting.id is not None and posting.id not in new_ids:
+            entries.append(data.DeletePostingEntry(posting.key))
+
+    if not entries:
+        return False
+
+    if transaction_ids:
+        action = "Edit"
+    else:
+        action = "Pair" if all(new_ids) else "Balancing" if any(new_ids) else "New"
+    description = (
+        action
+        + " "
+        + ", ".join(f"{p.description!r} {p.currency} {p.amount}" for p in new[:3])
+        + ("..." if len(new) > 3 else "")
+    )
+    journal.log(
+        tx,
+        entries,
+        description=description,
+        source={"manual": "balancing"},
+    )
+    return True
 
 
 class BalanceScreen(TransactionScreen):
@@ -328,7 +361,7 @@ class BalanceScreen(TransactionScreen):
             for other in pairings(posting, pending[1:]):
                 proposals.append(Proposal([posting, other]))
 
-            # ML suggestions
+            # Suggestions
             loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins)
             account = tx.query(models.Account).one(id=posting.account_id)
             for plugin in loaded_plugins:
@@ -348,7 +381,7 @@ class BalanceScreen(TransactionScreen):
         elif self.suggest_proposals():
             self.proposal = self.proposals.pop(0)
         else:  # done
-            self.app.pop_screen()
+            super().transaction_done()
             return
 
         self.postings = self.proposal.postings

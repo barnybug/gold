@@ -48,7 +48,6 @@ class Config:
 
     def __post_init__(self):
         self.balance = Balance(**self.balance) if self.balance else Balance([])
-        self.documents = Path(self.documents).expanduser()
         self.extract = Extract(**self.extract) if self.extract else Extract([])
         self.data = Path(self.data).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
@@ -56,5 +55,6 @@ class Config:
 
 
 def load():
-    with open("gold.toml", "rb") as f:
+    path = Path("~/.config/gold/gold.toml").expanduser()
+    with path.open("rb") as f:
         return Config(**tomllib.load(f))

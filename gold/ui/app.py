@@ -1,8 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
+import itertools
 import string
 
 from textual.app import App, ComposeResult
+from textual.screen import Screen
+from textual.message import Message
 from textual import events
 from textual.widgets import (
     ContentSwitcher,
@@ -16,12 +19,13 @@ from textual.widgets import (
 )
 from textual.containers import Vertical
 
-from .balance import BalanceScreen, TransactionScreen, PostingEditor
-from .postings import PostingsTable
+from .balance import BalanceScreen, TransactionScreen
+from .postings import JournalTable, PostingsTable
 from .. import config
 from .. import db
 from .. import models
 from .. import utils
+from ..utils import Position
 
 
 @dataclass
@@ -29,7 +33,7 @@ class Account:
     name: str
     children: dict[str, "Account"]
     id: int | None = None
-    total: Decimal = Decimal()
+    total: Position = field(default_factory=Position)
 
     @property
     def is_leaf(self):
@@ -45,16 +49,21 @@ class Account:
         return [node.id for node in self.walk() if node.id is not None]
 
     @property
-    def descendant_total(self) -> Decimal:
-        return sum((node.total for node in self.walk()), Decimal())
+    def descendant_total(self) -> Position:
+        return sum((node.total for node in self.walk()), Position())
 
 
 def build_account_tree(tx: db.Transaction):
     # sum totals
     tx.execute(
-        "SELECT account_id, SUM(amount) AS total FROM postings WHERE currency='GBP' GROUP BY account_id"
+        "SELECT account_id, currency, SUM(amount) AS total FROM postings GROUP BY account_id, currency"
     )
-    totals = {account_id: Decimal(total) / 100 for account_id, total in tx}
+    positions = {
+        account_id: Position(
+            {currency: Decimal(total) / 100 for _, currency, total in group}
+        )
+        for account_id, group in itertools.groupby(tx, lambda row: row[0])
+    }
 
     accounts = tx.query(models.Account).filter(db.eq("closed", None)).order_by("name")
     root = Account("", {}, None)
@@ -70,21 +79,20 @@ def build_account_tree(tx: db.Transaction):
             node = node.children[p]
 
         node.id = account.id
-        node.total = totals.get(account.id, Decimal())
+        node.total = positions.get(account.id, Position())
 
     return root
 
 
 class AccountsTree(Static):
+    def __init__(self, root_account: Account, **kwargs):
+        super().__init__(**kwargs)
+        self.root_account = root_account
+
     def compose(self) -> ComposeResult:
         tree = Tree("root", id="tree")
         tree.show_root = False
         tree.guide_depth = 3
-
-        cfg = config.load()
-        conn = db.connect(cfg.data)
-        with conn.begin() as tx:
-            root_account = build_account_tree(tx)
 
         def traverse(account: Account, tree_node):
             if account.is_leaf:
@@ -92,11 +100,18 @@ class AccountsTree(Static):
                 return
 
             for name, child_account in account.children.items():
-                total = utils.format_amount(child_account.descendant_total, "GBP")
+                values = [
+                    utils.format_amount(value, currency)
+                    for currency, value in child_account.descendant_total.items()
+                    if currency in utils.CURRENCIES
+                ]
+                total = ", ".join(values)
+                # gbp = child_account.descendant_total.get("GBP", Decimal())
+                # total = utils.format_amount(gbp, "GBP")
                 child_node = tree_node.add(f"{name:20s} {total}", child_account)
                 traverse(child_account, child_node)
 
-        traverse(root_account, tree.root)
+        traverse(self.root_account, tree.root)
         tree.root.expand()
         for node in tree.root.children:
             node.expand()
@@ -104,7 +119,7 @@ class AccountsTree(Static):
         yield tree
 
     def on_key(self, event: events.Key) -> None:
-        if event.character and event.character in string.ascii_letters:
+        if event.character and event.character in string.ascii_uppercase:
             c = event.character.upper()
             tree = self.query_one(Tree)
             line = tree.cursor_line
@@ -138,34 +153,35 @@ def copy_postings(postings: list[models.Posting]):
     ]
 
 
+class DataRefresh(Message):
+    pass
+
+
 class Journal(Static):
     account_selected: Account | None = None
 
     BINDINGS = [
         ("b", "push_screen('balance')", "Balance screen"),
         ("c", "copy_transaction", "Copy transaction"),
+        ("e", "edit_transaction", "Edit transaction"),
         ("/", "search", "Search"),
         ("escape", "escape", "Clear filters"),
     ]
 
-    def __init__(self, conn: db.Connection, **kwargs) -> None:
-        self.conn = conn
+    def __init__(self, cfg: config.Config, conn: db.Connection, **kwargs) -> None:
         super().__init__(**kwargs)
+        self.cfg = cfg
+        self.conn = conn
+        with conn.begin() as tx:
+            self.root_account = build_account_tree(tx)
 
     def compose(self) -> ComposeResult:
-        tree = AccountsTree(id="tree")
-        tree.focus()
-        yield tree
+        yield AccountsTree(self.root_account, id="tree")
         with Vertical():
             yield Input(id="search", placeholder="Search")
-            # AutoComplete(
-            #     Input(id="account", placeholder="Account"),
-            #     Dropdown(items=items),
-            #     id="autocomplete",
-            # ),
-            postings = PostingsTable(self.conn, id="postings")
-            postings.focus()
+            postings = JournalTable(self.conn, id="postings")
             postings.abbr_accounts = True
+            postings.focus()
             yield postings
 
             yield PostingsTable(self.conn, id="details")
@@ -180,19 +196,6 @@ class Journal(Static):
     def on_input_changed(self, event: Input.Changed):
         if event.input.id == "search":
             self.load_data()
-
-    def on_key(self, event: events.Key) -> None:
-        if event.key == "escape":
-            # Progressively close bits
-            table = self.query_one("#details", PostingsTable)
-            input = self.query_one("#search", Input)
-            if table.display:
-                table.display = False
-            elif input.display:
-                input.display = False
-                input.value = ""
-                if input.has_focus:
-                    self.query_one("#postings", PostingsTable).focus()
 
     def on_input_submitted(self, event: Input.Submitted):
         if event.input.id == "account":
@@ -220,9 +223,9 @@ class Journal(Static):
             return postings
 
     def display_row(self):
-        table = self.query_one("#details", PostingsTable)
-        table.postings = self.current_transaction()
-        table.display = True
+        details = self.query_one("#details", PostingsTable)
+        details.postings = self.current_transaction()
+        details.display = True
 
     def load_data(self):
         input_search = self.query_one("#search", Input)
@@ -231,11 +234,14 @@ class Journal(Static):
             q = (
                 tx.query(models.Posting)
                 .order_by("timestamp DESC, transaction_id DESC")
-                .limit(400)
+                .limit(200)
             )
             if self.account_selected is not None:
                 account_ids = self.account_selected.descendant_ids
+                balance = self.account_selected.descendant_total
                 q = q.filter(db.in_("account_id", account_ids))
+            else:
+                balance = self.root_account.descendant_total
 
             if text_filter:
                 filter = db.or_(
@@ -245,6 +251,7 @@ class Journal(Static):
                 q = q.filter(filter)
 
             table = self.query_one("#postings", PostingsTable)
+            table.balance = balance
             table.postings = list(q)
 
     def action_search(self) -> None:
@@ -253,8 +260,13 @@ class Journal(Static):
         input_search.focus()
 
     def action_copy_transaction(self) -> None:
-        screen = TransactionScreen()
+        screen = TransactionScreen(self.cfg, self.conn)
         screen.postings = copy_postings(self.current_transaction())
+        self.app.push_screen(screen)
+
+    def action_edit_transaction(self) -> None:
+        screen = TransactionScreen(self.cfg, self.conn)
+        screen.postings = self.current_transaction()
         self.app.push_screen(screen)
 
     def action_escape(self) -> None:
@@ -269,6 +281,32 @@ class Journal(Static):
             if input.has_focus:
                 self.query_one("#postings", PostingsTable).focus()
 
+    def on_data_refresh(self, event: DataRefresh):
+        # TODO: refresh account tree totals
+        self.load_data()
+
+
+class MainScreen(Screen):
+    def __init__(self, cfg, conn, **kwargs) -> None:
+        self.cfg = cfg
+        self.conn = conn
+        self._changes_refresh = 0
+        super().__init__(**kwargs)
+
+    def _on_screen_resume(self) -> None:
+        # check for data changes
+        if self.conn.total_changes > self._changes_refresh:
+            journal = self.query_one(Journal)
+            journal.post_message(DataRefresh())
+            self._changes_refresh = self.conn.total_changes
+        return super()._on_screen_resume()
+
+    def compose(self) -> ComposeResult:
+        """Create child widgets for the app."""
+        yield Header()
+        yield Journal(self.cfg, self.conn, id="journal")
+        yield Footer()
+
 
 class GoldApp(App):
     """A Textual app to manage stopwatches."""
@@ -278,21 +316,17 @@ class GoldApp(App):
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
-    SCREENS = {
-        "balance": BalanceScreen(),
-    }
     TITLE = "Gold"
 
     def __init__(self, **kwargs):
-        cfg = config.load()
-        self.conn = db.connect(cfg.data)
         super().__init__(**kwargs)
+        self.cfg = config.load()
+        self.conn = db.connect(self.cfg.data)
+        self.install_screen(BalanceScreen(self.cfg, self.conn), "balance")
 
     def compose(self) -> ComposeResult:
-        """Create child widgets for the app."""
-        yield Header()
-        yield Journal(self.conn, id="journal")
-        yield Footer()
+        self.push_screen(MainScreen(self.cfg, self.conn))
+        return super().compose()
 
     def on_tabs_tab_activated(self, event: Tabs.TabActivated):
         self.query_one(ContentSwitcher).current = event.tab.id

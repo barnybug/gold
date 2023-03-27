@@ -14,6 +14,10 @@ class Connection:
     def begin(self):
         return Transaction(self.conn.cursor())
 
+    @property
+    def total_changes(self):
+        return self.conn.total_changes
+
 
 class MissingRecord(Exception):
     pass
@@ -26,6 +30,44 @@ class DuplicateKeyError(Exception):
 T = TypeVar("T")
 
 
+def eq(a, b):
+    if b is None:
+        return (f"{a} IS ?", [b])
+    return (f"{a} = ?", [b])
+
+
+def ne(a, b):
+    if b is None:
+        return (f"{a} IS NOT ?", [b])
+    return (f"{a} != ?", [b])
+
+
+def like(a, b):
+    return (f"{a} LIKE ?", [b])
+
+
+def placeholders(items):
+    return ",".join("?" for _ in items)
+
+
+def in_(a, b):
+    return (f"{a} IN ({placeholders(b)})", b)
+
+
+def or_(*args):
+    sql = " OR ".join(a for a, _ in args)
+    sql = f"({sql})"
+    values = [i for _, v in args for i in v]
+    return (sql, values)
+
+
+def and_(*args):
+    sql = " AND ".join(a for a, _ in args)
+    sql = f"({sql})"
+    values = [i for _, v in args for i in v]
+    return (sql, values)
+
+
 @dataclass
 class Query:
     cls: type
@@ -35,11 +77,12 @@ class Query:
     limits: str | None = None
 
     def __str__(self) -> str:
-        return self.__query__()[0]
+        return self._query()[0]
 
-    def __query__(self):
+    def _query(self, columns=None):
         table = self.cls.__name__.lower() + "s"
-        columns = self.cls._fields
+        if columns is None:
+            columns = self.cls._fields
         sql = f"SELECT {','.join(columns)} FROM {table}"
         if self.terms:
             where, values = and_(*self.terms)
@@ -52,8 +95,14 @@ class Query:
             sql += f" LIMIT {self.limits}"
         return sql, values
 
+    def count(self) -> int:
+        sql, values = self._query(["COUNT(1)"])
+        self.tx.cu.execute(sql, values)
+        (count,) = self.tx.cu.fetchone()
+        return count
+
     def __iter__(self) -> Iterator[T]:
-        sql, values = self.__query__()
+        sql, values = self._query()
         self.tx.cu.execute(sql, values)
         for row in self.tx.cu:
             yield self.cls(*row)
@@ -106,50 +155,19 @@ class Query:
         )
 
 
-def eq(a, b):
-    if b is None:
-        return (f"{a} IS ?", [b])
-    return (f"{a} = ?", [b])
-
-
-def ne(a, b):
-    if b is None:
-        return (f"{a} IS NOT ?", [b])
-    return (f"{a} != ?", [b])
-
-
-def like(a, b):
-    return (f"{a} LIKE ?", [b])
-
-
-def in_(a, b):
-    return (f"{a} IN ({placeholders(b)})", b)
-
-
-def or_(*args):
-    sql = " OR ".join(a for a, _ in args)
-    sql = f"({sql})"
-    values = [i for _, v in args for i in v]
-    return (sql, values)
-
-
-def and_(*args):
-    sql = " AND ".join(a for a, _ in args)
-    sql = f"({sql})"
-    values = [i for _, v in args for i in v]
-    return (sql, values)
-
-
-def placeholders(items):
-    return ",".join("?" for _ in items)
-
-
 @cache
 def _insert_sql(cls, or_ignore=False):
     table = cls.__name__.lower() + "s"
     columns = cls._fields
     or_ignore = "OR IGNORE" if or_ignore else ""
     sql = f"INSERT {or_ignore} INTO {table} ({','.join(columns)}) VALUES ({placeholders(columns)})"
+    return sql
+
+
+@cache
+def _delete_sql(cls):
+    table = cls.__name__.lower() + "s"
+    sql = f"DELETE FROM {table} WHERE id=?"
     return sql
 
 
@@ -190,6 +208,11 @@ class Transaction:
             raise DuplicateKeyError(*ex.args)
         (rowid,) = self.cu.execute("SELECT last_insert_rowid()").fetchone()
         return obj._replace(id=rowid)
+
+    def delete(self, obj):
+        sql = _delete_sql(type(obj))
+        self.cu.execute(sql, [obj.id])
+        return self.cu.rowcount
 
     def bulk_insert(self, objects, or_ignore=True):
         if len(objects) == 0:

@@ -1,7 +1,9 @@
 from datetime import datetime
+from decimal import Decimal
 import pytest
 
 from gold import utils
+from gold.utils import Position
 
 
 @pytest.mark.parametrize(
@@ -17,3 +19,21 @@ from gold import utils
 )
 def test_parse_timestamp(text, expected):
     assert utils.parse_timestamp(text) == expected
+
+
+def test_position_add():
+    p1 = Position({"GBP": Decimal(1)})
+    p2 = Position({"GBP": Decimal(2)})
+    p3 = Position({"USD": Decimal(3)})
+
+    assert p1 + p2 == Position({"GBP": Decimal(3)})
+    assert p1 + p3 == Position({"GBP": Decimal(1), "USD": Decimal(3)})
+
+
+def test_position_sub():
+    p1 = Position({"GBP": Decimal(1)})
+    p2 = Position({"GBP": Decimal(2)})
+    p3 = Position({"USD": Decimal(3)})
+
+    assert p1 - p2 == Position({"GBP": Decimal(-1)})
+    assert p1 - p3 == Position({"GBP": Decimal(1), "USD": Decimal(-3)})
