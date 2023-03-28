@@ -74,7 +74,9 @@ class Query:
     tx: "Transaction"
     terms: list = field(default_factory=list)
     order: str | None = None
+    group: str | None = None
     limits: str | None = None
+    havings: str | None = None
 
     def __str__(self) -> str:
         return self._query()[0]
@@ -89,6 +91,10 @@ class Query:
             sql += f" WHERE {where}"
         else:
             values = []
+        if self.group:
+            sql += f" GROUP BY {self.group}"
+        if self.havings:
+            sql += f" HAVING {self.havings}"
         if self.order:
             sql += f" ORDER BY {self.order}"
         if self.limits:
@@ -129,6 +135,12 @@ class Query:
 
     def order_by(self, order) -> "Query":
         return replace(self, order=order)
+
+    def group_by(self, group) -> "Query":
+        return replace(self, group=group)
+
+    def having(self, having) -> "Query":
+        return replace(self, havings=having)
 
     @cache
     def lookup(self, **kwargs) -> T:

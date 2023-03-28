@@ -19,7 +19,7 @@ from textual.widgets import (
 )
 from textual.containers import Vertical
 
-from .balance import BalanceScreen, TransactionScreen
+from .balance import BalanceScreen, TransactionScreen, empty_posting
 from .postings import JournalTable, PostingsTable
 from .. import config
 from .. import db
@@ -162,6 +162,7 @@ class Journal(Static):
 
     BINDINGS = [
         ("b", "push_screen('balance')", "Balance screen"),
+        ("a", "add_transaction", "Add transaction"),
         ("c", "copy_transaction", "Copy transaction"),
         ("e", "edit_transaction", "Edit transaction"),
         ("/", "search", "Search"),
@@ -213,6 +214,8 @@ class Journal(Static):
 
     def current_transaction(self):
         table = self.query_one("#postings", PostingsTable)
+        if table.cursor_row >= len(table.postings):
+            return None
         posting = table.postings[table.cursor_row]
         with self.conn.begin() as tx:
             postings = list(
@@ -259,15 +262,27 @@ class Journal(Static):
         input_search.display = True
         input_search.focus()
 
-    def action_copy_transaction(self) -> None:
+    def action_add_transaction(self) -> None:
         screen = TransactionScreen(self.cfg, self.conn)
-        screen.postings = copy_postings(self.current_transaction())
+        table = self.query_one("#postings", PostingsTable)
+        if table.cursor_row < len(table.postings):
+            account_id = table.postings[table.cursor_row].account_id
+        else:
+            account_id = None
+        screen.postings = [empty_posting(account_id)]
         self.app.push_screen(screen)
 
+    def action_copy_transaction(self) -> None:
+        if postings := self.current_transaction():
+            screen = TransactionScreen(self.cfg, self.conn)
+            screen.postings = copy_postings(postings)
+            self.app.push_screen(screen)
+
     def action_edit_transaction(self) -> None:
-        screen = TransactionScreen(self.cfg, self.conn)
-        screen.postings = self.current_transaction()
-        self.app.push_screen(screen)
+        if postings := self.current_transaction():
+            screen = TransactionScreen(self.cfg, self.conn)
+            screen.postings = postings
+            self.app.push_screen(screen)
 
     def action_escape(self) -> None:
         # Progressively close bits

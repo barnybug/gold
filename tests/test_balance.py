@@ -112,6 +112,27 @@ def test_apply_add_to_transaction(tmp_db: db.Connection, tmp_journal: data.Journ
         assert p3.transaction_id == transaction_id
 
 
+def test_apply_merge_transactions(tmp_db: db.Connection, tmp_journal: data.Journal):
+    """Merge two transactions"""
+    (a1, a2) = sample_accounts(2, tmp_db)
+    p1, p2, p3 = sample_postings(3, tmp_db, account_id=a1.id)
+    p1, p2 = sample_transaction(tmp_db, p1, p2)
+    (p3,) = sample_transaction(tmp_db, p3)
+    transaction_id = p1.transaction_id
+    old = [p1, p2, p3]
+    new = [p1, p2, p3]
+    with tmp_db.begin() as tx:
+        apply_postings_changes(tx, tmp_journal, old, new)
+
+    with tmp_db.begin() as tx:
+        p1 = tx.query(models.Posting).one(id=p1.id)
+        p2 = tx.query(models.Posting).one(id=p2.id)
+        p3 = tx.query(models.Posting).one(id=p3.id)
+        assert p1.transaction_id == transaction_id
+        assert p2.transaction_id == transaction_id
+        assert p3.transaction_id == transaction_id
+
+
 def test_apply_remove(tmp_db: db.Connection, tmp_journal: data.Journal):
     (a1,) = sample_accounts(1, tmp_db)
     p1, p2 = sample_postings(2, tmp_db, account_id=a1.id)

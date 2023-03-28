@@ -34,13 +34,16 @@ class Proposal:
     postings: list[models.Posting]
 
 
-def pairings(posting: models.Posting, others: list[models.Posting]):
-    for other in others:
-        if (
-            Decimal(other.amount) == Decimal(posting.amount).copy_negate()
-            and other.currency == posting.currency
-        ):
-            yield other
+def sum_cost_amount(postings):
+    return sum((p.amount for p in postings), Decimal())
+
+
+def pairings(postings: list[models.Posting], others_list: list[list[models.Posting]]):
+    amount = sum_cost_amount(postings).copy_negate()
+    currency = postings[0].cost_currency
+    for others in others_list:
+        if sum_cost_amount(others) == amount and others[0].cost_currency == currency:
+            yield others
 
 
 class PostingEditor(Screen):
@@ -177,18 +180,18 @@ class TransactionScreen(Screen):
 
         if len(set(p.cost_currency for p in postings)) > 1:
             label.update("Costs must be in a single currency")
+            label.remove_class("valid")
             return False
 
-        total = sum((p.cost_amount for p in postings), Decimal())
+        total = sum_cost_amount(postings)
         currency = postings[0].cost_currency if postings else "GBP"
         label.update("Remainder: " + utils.format_amount(total, currency))
+        label.set_class(total.is_zero(), "valid")
 
-        if len(postings) < 2:
-            return False
         if any(p.account_id is None for p in postings):
             return False
 
-        return total.is_zero()
+        return True
 
     def on_mount(self):
         if self.postings:
@@ -201,8 +204,6 @@ class TransactionScreen(Screen):
         table = self.query_one(BalancingTable)
         table.postings = postings
         valid = self.validate(postings)
-        label = self.query_one("#remainder", Label)
-        label.set_class(valid, "valid")
         ok = self.query_one("#ok", Button)
         ok.disabled = not valid
 
@@ -265,12 +266,15 @@ def apply_postings_changes(
 ):
     entries = []
     new_ids = {p.id for p in new}
-    transaction_ids = {p.transaction_id for p in new if p.transaction_id}
+    transaction_ids = {p.transaction_id for p in new}
 
-    if None in new_ids and transaction_ids:
-        # creating new postings onto an existing transaction (not pairing)
-        posting = next(p for p in new if p.transaction_id)
-        entries.append(data.GetTransactionEntry(posting.key, "yes"))
+    if len(transaction_ids) > 1:
+        # Not a single transaction
+        # - creating new postings onto an existing transaction (not pairing)
+        # - merging two transctions
+        for p in new:
+            if p.transaction_id:
+                entries.append(data.UpdateTransactionEntry(p.key, "yes"))
 
     for posting in new:
         if posting.id is None:
@@ -293,7 +297,7 @@ def apply_postings_changes(
                 entries.append(data.UpdatePostingEntry(posting.key, updates))
 
             if posting.transaction_id is None:
-                # updating existing onto a transaction
+                # adding existing onto a transaction
                 entries.append(data.UpdateTransactionEntry(posting.key, "yes"))
 
     # removals from transaction
@@ -304,7 +308,7 @@ def apply_postings_changes(
     if not entries:
         return False
 
-    if transaction_ids:
+    if any(transaction_ids):
         action = "Edit"
     else:
         action = "Pair" if all(new_ids) else "Balancing" if any(new_ids) else "New"
@@ -342,35 +346,58 @@ class BalanceScreen(TransactionScreen):
 
     def suggest_proposals(self):
         with self.conn.begin() as tx:
-            pending = list(
+            pending = []
+            # unbalanced transactions
+            for p in list(
                 tx.query(models.Posting)
+                .filter(db.ne("transaction_id", None))
+                .group_by("transaction_id")
+                .having("CAST(SUM(cost_amount) AS INT) != 0")
+                .order_by("timestamp")
+            ):
+                transaction = list(
+                    tx.query(models.Posting).filter_by(transaction_id=p.transaction_id)
+                )
+                if any(p.id in self.skipped for p in transaction):
+                    continue
+                pending.append(transaction)
+
+            # lone postings without transactions
+            pending += [
+                [p]
+                for p in tx.query(models.Posting)
                 .filter_by(transaction_id=None)
                 .order_by("timestamp")
-            )
-            self.app.sub_title = "%s pending postings" % len(pending)
-            pending = [p for p in pending if p.id not in self.skipped]
+                if p.id not in self.skipped
+            ]
+
+            self.app.sub_title = "%s pending" % len(pending)
+
             if not pending:
                 self.proposals = []
                 return False
 
             proposals = []
-            posting = pending[0]
-            self.skipped.add(posting.id)
+            postings = pending[0]
+            self.skipped.update(p.id for p in postings)
 
             # Pairings
-            for other in pairings(posting, pending[1:]):
-                proposals.append(Proposal([posting, other]))
+            for others in pairings(postings, pending[1:]):
+                proposals.append(Proposal(postings + others))
 
             # Suggestions
             loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins)
-            account = tx.query(models.Account).one(id=posting.account_id)
-            for plugin in loaded_plugins:
-                for prediction in plugin.predict(tx, posting, account):
-                    proposals.append(Proposal([posting] + prediction))
+            if len(postings) == 1:
+                # TODO: for > 1
+                posting = postings[0]
+                account = tx.query(models.Account).one(id=posting.account_id)
+                for plugin in loaded_plugins:
+                    for prediction in plugin.predict(tx, posting, account):
+                        proposals.append(Proposal(postings + prediction))
 
             if not proposals:
                 # suggest empty if no others
-                proposals.append(Proposal([posting]))
+                proposals.append(Proposal(postings))
 
         self.proposals = proposals
         return True
@@ -431,12 +458,12 @@ def balancing_posting(
     )
 
 
-def empty_posting():
+def empty_posting(account_id=None):
     now = datetime.utcnow()
     return models.Posting(
         id=None,
         key=None,
-        account_id=None,
+        account_id=account_id,
         timestamp=now,
         payee=None,
         description=None,

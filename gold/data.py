@@ -89,15 +89,20 @@ class UpdateTransactionEntry(NamedTuple):
     def apply(
         self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
     ):
-        # Create transaction
-        transaction_id = tx_lookup.get(self.transaction)
-        if transaction_id is None:  # create transaction
-            transaction = tx.insert(models.Transaction(id=None))
-            tx_lookup[self.transaction] = transaction_id = transaction.id
-
         posting = tx.query(models.Posting).first(key=self.key)
         if not posting:
             raise ValueError(f"Missing posting referenced in transaction")
+
+        transaction_id = tx_lookup.get(self.transaction)
+        if transaction_id is None:
+            if posting.transaction_id is not None:  # reuse transaction
+                tx_lookup[self.transaction] = posting.transaction_id
+                return 0
+
+            # create transaction
+            transaction = tx.insert(models.Transaction(id=None))
+            tx_lookup[self.transaction] = transaction_id = transaction.id
+
         posting = posting._replace(transaction_id=transaction_id)
         return tx.update(posting, ["transaction_id"])
 
