@@ -19,12 +19,11 @@ class PostingsTable(DataTable):
         self.conn = conn
         super().__init__(**kwargs)
         self.cursor_type = "row"
-        self.add_columns(
-            "Date",
-            "[i]Payee[/] Description",
-            "Account",
-            "Amount",
-        )
+        self.add_column("Date", width=12)
+        # TODO: size this to remainder of window dynamically
+        self.add_column("[i]Payee[/] Description", width=80)
+        self.add_column("Account")
+        self.add_column("Amount")
         self.zebra_stripes = True
 
     def watch_postings(self, postings: list[models.Posting]):
@@ -41,6 +40,10 @@ class PostingsTable(DataTable):
             self.add_rows(rows)
 
         # restore row position
+        self.cursor_coordinate = Coordinate(row, 0)
+
+    def select_posting(self, posting: models.Posting):
+        row = self.postings.index(posting)
         self.cursor_coordinate = Coordinate(row, 0)
 
     def format_amount(self, p):

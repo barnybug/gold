@@ -191,7 +191,9 @@ class Journal(Static):
             postings.focus()
             yield postings
 
-            yield PostingsTable(self.conn, id="details")
+            table = PostingsTable(self.conn, id="details")
+            table.abbr_accounts = True
+            yield table
 
     def on_mount(self):
         self.load_data()
@@ -223,17 +225,21 @@ class Journal(Static):
         if table.cursor_row >= len(table.postings):
             return None
         posting = table.postings[table.cursor_row]
+        if posting.transaction_id is None:
+            return [posting], posting
         with self.conn.begin() as tx:
             postings = list(
                 tx.query(models.Posting)
                 .filter_by(transaction_id=posting.transaction_id)
                 .order_by("amount")
             )
-            return postings
+            posting = next((p for p in postings if p.id == posting.id), None)
+            return postings, posting
 
     def display_row(self):
         details = self.query_one("#details", PostingsTable)
-        details.postings = self.current_transaction()
+        details.postings, posting = self.current_transaction()
+        details.select_posting(posting)
         details.display = True
 
     def load_data(self):
@@ -287,15 +293,15 @@ class Journal(Static):
         self.app.push_screen(screen)
 
     def action_copy_transaction(self) -> None:
-        if postings := self.current_transaction():
+        if ret := self.current_transaction():
             screen = TransactionScreen(self.cfg, self.conn)
-            screen.postings = copy_postings(postings)
+            screen.postings = copy_postings(ret[0])
             self.app.push_screen(screen)
 
     def action_edit_transaction(self) -> None:
-        if postings := self.current_transaction():
+        if ret := self.current_transaction():
             screen = TransactionScreen(self.cfg, self.conn)
-            screen.postings = postings
+            screen.postings = ret[0]
             self.app.push_screen(screen)
 
     def action_escape(self) -> None:
