@@ -157,6 +157,12 @@ class DataRefresh(Message):
     pass
 
 
+class SearchInput(Input):
+    def action_scroll_down(self):
+        # Focus the postings table
+        self.app.screen.focus_next()
+
+
 class Journal(Static):
     account_selected: Account | None = None
 
@@ -179,7 +185,7 @@ class Journal(Static):
     def compose(self) -> ComposeResult:
         yield AccountsTree(self.root_account, id="tree")
         with Vertical():
-            yield Input(id="search", placeholder="Search")
+            yield SearchInput(id="search", placeholder="Search")
             postings = JournalTable(self.conn, id="postings")
             postings.abbr_accounts = True
             postings.focus()
