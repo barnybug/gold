@@ -8,7 +8,6 @@ from . import checks
 from . import config
 from . import db
 from . import data
-from . import ui
 from .ui.app import GoldApp
 
 
@@ -91,6 +90,11 @@ def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
             # Copy entries to a new journal
             new_journal = data.Journal(tempdir)
             for i, log in enumerate(journal):
+                # if i == 59:
+                #     # replace
+                #     t = data.Journal(Path("~/Sync/gold/temp").expanduser())
+                #     log = list(t)[0]
+                #     print(f"Replaced {i:05d}: {log.timestamp:%x %X}: {log.description}")
                 if i in drop:
                     print(f"Dropped {i:05d}: {log.timestamp:%x %X}: {log.description}")
                     continue

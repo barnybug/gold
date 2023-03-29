@@ -1,6 +1,7 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
+import itertools
 from typing import Optional
 
 from textual.app import ComposeResult
@@ -35,15 +36,33 @@ class Proposal:
 
 
 def sum_cost_amount(postings):
-    return sum((p.amount for p in postings), Decimal())
+    return sum((p.cost_amount for p in postings), Decimal())
 
 
 def pairings(postings: list[models.Posting], others_list: list[list[models.Posting]]):
     amount = sum_cost_amount(postings).copy_negate()
     currency = postings[0].cost_currency
-    for others in others_list:
-        if sum_cost_amount(others) == amount and others[0].cost_currency == currency:
-            yield others
+    earliest = min(p.timestamp for p in postings) - timedelta(days=14)
+    latest = max(p.timestamp for p in postings) + timedelta(days=14)
+    candidates = [
+        (others, sum_cost_amount(others))
+        for others in others_list
+        if earliest <= others[0].timestamp <= latest
+    ]
+    for n in range(1, len(candidates) + 1):
+        for combination in itertools.combinations(candidates, n):
+            total = sum(value for _, value in combination)
+            if total == amount:
+                # flatten list of lists
+                yield [p for c in combination for p in c[0]]
+
+    # for candidate in candidates:
+    #     if (
+    #         sum_cost_amount(others) == amount
+    #         and others[0].cost_currency == currency
+    #         and earliest <= others[0].timestamp <= latest
+    #     ):
+    #         yield others
 
 
 class PostingEditor(Screen):
