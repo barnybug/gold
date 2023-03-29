@@ -247,11 +247,19 @@ class Journal(Static):
                 balance = self.root_account.descendant_total
 
             if text_filter:
-                filter = db.or_(
+                filters = [
                     db.like("payee", f"%{text_filter}%"),
                     db.like("description", f"%{text_filter}%"),
-                )
-                q = q.filter(filter)
+                ]
+                try:
+                    number = Decimal(text_filter)
+                    # TODO: search for negative too
+                    filters.append(db.eq("amount", number))
+                    filters.append(db.eq("cost_amount", number))
+                except ArithmeticError:
+                    pass
+                q = q.filter(db.or_(*filters))
+                print(q)
 
             table = self.query_one("#postings", PostingsTable)
             table.balance = balance
