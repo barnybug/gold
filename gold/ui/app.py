@@ -265,9 +265,8 @@ class Journal(Static):
                 ]
                 try:
                     number = Decimal(text_filter)
-                    # TODO: search for negative too
-                    filters.append(db.eq("amount", number))
-                    filters.append(db.eq("cost_amount", number))
+                    filters.append(db.eq("ABS(amount)", number))
+                    filters.append(db.eq("ABS(cost_amount)", number))
                 except ArithmeticError:
                     pass
                 q = q.filter(db.or_(*filters))
