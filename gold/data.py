@@ -11,6 +11,10 @@ from . import db
 from . import models
 
 
+def hash_key(s: str) -> bytes:
+    return hashlib.new("sha256", s.encode("utf-8")).digest()
+
+
 def unique_key():
     return hashlib.new("sha256", uuid.uuid4().bytes).digest()
 

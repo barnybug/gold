@@ -1,0 +1,271 @@
+import argparse
+import datetime
+import email
+import mailbox
+import uuid
+from pathlib import Path
+import logging
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+
+import dateutil.parser
+
+from .. import config
+from .. import data
+from .. import db
+from .. import models
+from .. import utils
+
+
+@dataclass
+class Order:
+    payee: str
+    order_id: str
+    date: datetime.datetime
+    items: list
+    total: Decimal
+    payments: list
+
+
+@dataclass
+class Item:
+    name: str
+    price: Decimal
+    condition: str
+    sold_by: str
+
+
+class ParseError(Exception):
+    pass
+
+
+class Importer:
+    def __init__(self, cfg: config.Config):
+        self.cfg = cfg
+
+    def run(self, conn: db.Connection, args: argparse.Namespace):
+        total_stats = utils.ImportStats()
+
+        files = args.source
+        for path in files:
+            print(f"Importing '{path}'... ", end="", flush=True)
+            with conn.begin() as tx:
+                stats = self.process(tx, Path(path))
+            total_stats += stats
+
+        return total_stats
+
+    def process(self, tx: db.Transaction, path: Path):
+        journal = data.Journal.open(self.cfg)
+        entries = []
+        mbox = mailbox.mbox(path)
+        for message in mbox:
+            text_parts = [
+                part
+                for part in message.walk()
+                if part.get_content_type() == "text/plain"
+            ]
+            if not text_parts:
+                logging.error(
+                    "No text parts in email: %r from %s",
+                    message["Subject"],
+                    message["From"],
+                )
+                continue
+            text_part = text_parts[0]
+            text = text_part.get_payload(decode=True).decode(
+                text_part.get_content_charset()
+            )
+
+            try:
+                date = dateutil.parser.parse(message["Date"])
+                subject = message["Subject"]
+                if subject.startswith("="):  # Handle jibberish encoded headers
+                    subject = email.header.decode_header(subject)[0][0].decode("utf-8")
+                if "Amazon" in subject:
+                    order = parse_amazon_text(text, subject, date)
+                    logging.info("Successfully parsed Amazon order: %s", order.order_id)
+                elif "screwfix" in message["From"]:
+                    order = parse_screwfix_text(text, date)
+                    logging.info(
+                        "Successfully parsed Screwfix order: %s", order.order_id
+                    )
+                else:
+                    logging.warning("Skipping mail: %r", subject)
+                    continue
+                entries.extend(to_entries(order))
+            except ParseError as ex:
+                logging.exception("Failed to parse: %r (%s)", message["Subject"], ex)
+        mbox.close()
+
+        entries = data.dedup_entries(tx, entries)
+        if not entries:
+            return utils.ImportStats()
+
+        created = journal.log(
+            tx,
+            entries,
+            description=f"Import of {path}",
+            source={"email": str(path)},
+        )
+        return utils.ImportStats.postings([e.posting for e in entries], created)
+
+
+def parse_amazon_text(text, subject, date):
+    items = []
+    payments = []
+
+    if "dispatched" in subject:
+        # Order dispatched email
+        parse = re.search(
+            r"Order: #([-0-9]+)\n.*Order Total:\s+(\S+)\s+(.*)(?:Your item|=====).*Order summary\n(.+)\n={20,}",
+            text,
+            re.DOTALL,
+        )
+        if not parse:
+            raise ParseError("Unable to parse amazon dispatched body")
+        order_id, total, payment_text, items_text = parse.groups()
+        total, _ = utils.parse_value(total, "GBP")
+
+        payments = [m for m in re.findall(r"Paid by ([^:]+): (\S+)", payment_text)]
+        payments = [(a, utils.parse_value(b, "GBP")[0]) for a, b in payments]
+
+        for m in re.finditer(
+            r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text
+        ):
+            quantity, name, condition, sold_by, price = m.groups()
+            name = name.strip()
+            if quantity != "1":
+                name = f"{quantity} X {name}"
+            price, _ = utils.parse_value(price, "GBP")
+            item = Item(name.strip(), price, condition, sold_by)
+            items.append(item)
+    else:
+        # Order placed email
+        parse = re.search(
+            r"Order #([-0-9]+)\n.*Ordered item\(s\):\n(.+)\n\n\s+Order Total:\s+(\S+)",
+            text,
+            re.DOTALL,
+        )
+        if not parse:
+            raise ParseError("Unable to parse amazon order body")
+        order_id, items_text, total = parse.groups()
+        total, _ = utils.parse_value(total, "GBP")
+
+        for m in re.finditer(
+            r"\s+(.+)\n\s+(.+)\n(?:\s+Condition: (.+)\n)?\s+Sold by: (.+)", items_text
+        ):
+            name, price, condition, sold_by = m.groups()
+            price, _ = utils.parse_value(price, "GBP")
+            item = Item(name.strip(), price, condition, sold_by)
+            items.append(item)
+
+    if not items:
+        raise ParseError("No items parsed")
+
+    return Order(
+        payee="Amazon",
+        order_id=order_id,
+        date=date,
+        items=items,
+        total=total,
+        payments=payments,
+    )
+
+
+def parse_screwfix_text(text, date):
+    parse = re.search(
+        r"Order number: (\w+).*?(\w{5} x \d.*)\sSub\stotal.+Total\s\(inc.\sVAT\)\s+(\S+)",
+        text,
+        re.DOTALL,
+    )
+    if not parse:
+        raise ParseError("Unable to parse screwfix body")
+    order_id, items_text, total = parse.groups()
+    total, _ = utils.parse_value(total, "GBP")
+
+    items = []
+    for m in re.finditer(
+        r"(\w{5})\sx\s(\d+)\s([^£]+)\s(£[0-9.]+)", items_text, re.DOTALL
+    ):
+        code, quantity, name, price = m.groups()
+        name = name.replace("\n", " ")
+        price, _ = utils.parse_value(price, "GBP")
+        if quantity != "1":
+            name = f"{quantity} x {name}"
+        item = Item(name, price, None, None)
+        items.append(item)
+
+    return Order(
+        payee="Screwfix",
+        order_id=order_id,
+        date=date,
+        items=items,
+        total=total,
+        payments=None,
+    )
+
+
+def to_entries(order: Order) -> list[data.AddPostingEntry]:
+    item_total = sum(item.price for item in order.items)
+    if order.payments is not None:
+        payments_total = sum([p[1] for p in order.payments])
+        if order.total != payments_total:
+            logging.warning(
+                "Order: %s - payments does not equal total: %s != %s",
+                order.order_id,
+                payments_total,
+                order.total,
+            )
+
+    timestamp = order.date.astimezone(None).replace(tzinfo=None, microsecond=0)
+    postings = [
+        models.Posting(
+            id=None,
+            key=data.hash_key(
+                f"{order.payee}/{order.order_id}/{item.name}/{item.price}"
+            ),
+            timestamp=timestamp,
+            account_id=None,
+            payee=item.sold_by,
+            description=item.name,
+            amount=item.price,
+            currency="GBP",
+            cost_amount=item.price,
+            cost_currency="GBP",
+            transaction_id=None,
+            source_id=None,
+        )
+        for item in order.items
+    ]
+    transaction = uuid.uuid4().hex
+    entries = [
+        data.AddPostingEntry(posting, "Expenses:FIXME", transaction)
+        for posting in postings
+    ]
+    if item_total != order.total:
+        # discounted
+        diff = item_total - order.total
+        account = "Expenses:FIXME" if diff.is_signed() else "Equity:Amazon:Promotion"
+        posting = models.Posting(
+            id=None,
+            key=data.hash_key(f"{order.payee}/{order.order_id}/{len(postings)}"),
+            timestamp=timestamp,
+            account_id=None,
+            payee="Amazon",
+            description="Promotion",
+            amount=-diff,
+            currency="GBP",
+            cost_amount=-diff,
+            cost_currency="GBP",
+            transaction_id=None,
+            source_id=None,
+        )
+        entries.append(data.AddPostingEntry(posting, account, transaction))
+
+    return entries
+
+
+def create(cfg: config.Config):
+    return Importer(cfg)

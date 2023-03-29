@@ -79,10 +79,6 @@ class Importer:
         return stats
 
 
-def hash_key(s: str) -> bytes:
-    return hashlib.new("sha256", s.encode("utf-8")).digest()
-
-
 class Source:
     def __init__(self, cfg: config.Config, key: str):
         self.cfg = cfg
@@ -125,10 +121,10 @@ class Source:
                 for trn in transactions:
                     if trn.provider_transaction_id:
                         # Most providers provide an immutable transaction id
-                        key = hash_key(trn.provider_transaction_id)
+                        key = data.hash_key(trn.provider_transaction_id)
                     else:
                         # Amex doesn't, so use mutable
-                        key = hash_key(trn.transaction_id)
+                        key = data.hash_key(trn.transaction_id)
                     posting = models.Posting(
                         id=None,
                         key=key,
