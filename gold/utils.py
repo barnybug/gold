@@ -1,21 +1,15 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 import hashlib
 from pathlib import Path
-import readline
 from typing import Optional
 
+from . import models
 
-def input_with_prefill(prompt, text):
-    def hook():
-        readline.insert_text(text)
-        readline.redisplay()
 
-    readline.set_pre_input_hook(hook)
-    result = input(prompt)
-    readline.set_pre_input_hook()
-    return result
+def sum_cost_amount(postings: list[models.Posting]):
+    return sum((p.cost_amount for p in postings), Decimal())
 
 
 def sha256sum(path: Path):
@@ -105,7 +99,7 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
             ret = datetime.strptime(s, format)
             if not normalize:
                 return ret
-            return ret.astimezone(None).replace(tzinfo=None, microsecond=0)
+            return ret.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
         except ValueError:
             pass
 
