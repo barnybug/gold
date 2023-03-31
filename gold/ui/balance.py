@@ -5,7 +5,7 @@ from typing import Optional
 
 from textual.app import ComposeResult
 from textual.coordinate import Coordinate
-from textual.screen import Screen
+from textual.screen import ModalScreen, Screen
 from textual.message import Message
 from textual.widgets import (
     Button,
@@ -14,7 +14,6 @@ from textual.widgets import (
     Header,
     Input,
     Label,
-    Static,
 )
 from textual.containers import Container
 from textual.reactive import var
@@ -53,8 +52,8 @@ class PostingEditor(Screen):
         super().__init__(**kwargs)
 
     def compose(self) -> ComposeResult:
-        yield Static("[b]Edit Posting[/]")
-        with Container(id="container"):
+        with Container(id="grid"):
+            yield Label("Edit Posting", id="title")
             with self.conn.begin() as tx:
                 self.account = (
                     tx.query(models.Account).one(id=self.posting.account_id)
@@ -65,23 +64,25 @@ class PostingEditor(Screen):
                 accounts = list(q)
 
             yield Label("Date")
-            yield Input(self.posting.timestamp.strftime(FORMAT), id="date")
+            yield Input(
+                self.posting.timestamp.strftime(FORMAT), id="date", classes="two"
+            )
             yield Label("Account")
             input = Input(self.account.name if self.account else "", id="account")
             items = [DropdownItem(account.name) for account in accounts]
-            yield AutoComplete(input, Dropdown(items=items))
+            yield AutoComplete(input, Dropdown(items=items), classes="two")
             yield Label("Payee")
-            yield Input(self.posting.payee, id="payee")
+            yield Input(self.posting.payee, id="payee", classes="two")
             yield Label("Description")
-            yield Input(self.posting.description, id="description")
+            yield Input(self.posting.description, id="description", classes="two")
             yield Label("Amount")
             yield Input(str(self.posting.amount), id="amount")
-            yield Label("Currency")
-            yield Input(self.posting.currency, id="currency")
-            yield Label("Cost Amount")
+            yield Input(self.posting.currency, id="currency", classes="currency")
+            yield Label("Cost")
             yield Input(str(self.posting.cost_amount), id="cost_amount")
-            yield Label("Cost Currency")
-            yield Input(self.posting.cost_currency, id="cost_currency")
+            yield Input(
+                self.posting.cost_currency, id="cost_currency", classes="currency"
+            )
 
     def on_mount(self):
         self.query(Input).first().focus()
@@ -96,9 +97,11 @@ class PostingEditor(Screen):
             ca = self.query_one("#cost_amount", Input)
             cc = self.query_one("#cost_currency", Input)
             if event.input.id == "amount" and c.value == cc.value:
-                ca.value = event.value
+                with ca.prevent():
+                    ca.value = event.value
             elif event.input.id == "cost_amount" and c.value == cc.value:
-                a.value = event.value
+                with a.prevent():
+                    a.value = event.value
 
     def on_input_submitted(self, event: Input.Submitted):
         self.action_submitted()
@@ -132,7 +135,7 @@ FORMAT = "%Y-%m-%d %H:%M:%S"
 class TransactionScreen(Screen):
     BINDINGS = [
         ("a", "add_row", "Add row"),
-        ("d,backspace", "delete_row", "Delete row"),
+        ("d, delete, backspace", "delete_row", "Delete row"),
         ("o", "ok", "OK"),
         ("escape", "app.pop_screen", "Close"),
     ]

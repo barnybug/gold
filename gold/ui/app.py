@@ -8,13 +8,11 @@ from textual.screen import Screen
 from textual.message import Message
 from textual import events
 from textual.widgets import (
-    ContentSwitcher,
     DataTable,
     Footer,
     Header,
     Input,
     Static,
-    Tabs,
     Tree,
 )
 from textual.containers import Vertical
@@ -25,6 +23,7 @@ from .. import config
 from .. import db
 from .. import models
 from .. import utils
+from . import dialog
 from ..utils import Position
 
 
@@ -167,8 +166,8 @@ class Journal(Static):
     account_selected: Account | None = None
 
     BINDINGS = [
-        ("b", "push_screen('balance')", "Balance screen"),
         ("a", "add_transaction", "Add transaction"),
+        ("b", "push_screen('balance')", "Balance screen"),
         ("c", "copy_transaction", "Copy transaction"),
         ("e", "edit_transaction", "Edit transaction"),
         ("/", "search", "Search"),
@@ -270,7 +269,6 @@ class Journal(Static):
                 except ArithmeticError:
                     pass
                 q = q.filter(db.or_(*filters))
-                print(q)
 
             table = self.query_one("#postings", PostingsTable)
             table.balance = balance
@@ -315,7 +313,7 @@ class Journal(Static):
             if input.has_focus:
                 self.query_one("#postings", PostingsTable).focus()
 
-    def on_data_refresh(self, event: DataRefresh):
+    def on_data_refresh(self):
         # TODO: refresh account tree totals
         self.load_data()
 
@@ -346,7 +344,6 @@ class GoldApp(App):
     """A Textual app to manage stopwatches."""
 
     BINDINGS = [
-        ("d", "toggle_dark", "Toggle dark mode"),
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
@@ -362,11 +359,8 @@ class GoldApp(App):
         self.push_screen(MainScreen(self.cfg, self.conn))
         return super().compose()
 
-    def on_tabs_tab_activated(self, event: Tabs.TabActivated):
-        self.query_one(ContentSwitcher).current = event.tab.id
-
-    def action_toggle_dark(self) -> None:
-        self.dark = not self.dark
-
     def action_quit(self) -> None:
+        self.push_screen(dialog.Dialog("Are you sure you want to quit?"))
+
+    def on_dialog_confirm(self):
         self.exit()
