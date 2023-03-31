@@ -1,5 +1,8 @@
+from pathlib import Path
+
 import pytest
 
+from gold import config
 from gold import data
 from gold import db
 
@@ -15,3 +18,12 @@ def tmp_db(tmp_path):
 @pytest.fixture
 def tmp_journal(tmp_path):
     return data.Journal(tmp_path)
+
+
+@pytest.fixture
+def tmp_cfg(tmp_path: str):
+    return config.Config(
+        data=Path(tmp_path),
+        importers=[],
+        truelayer=None,
+    )

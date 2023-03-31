@@ -25,7 +25,7 @@ class Plugin:
         # Find existing balanced transactions containing similar entries
         sql = """
 WITH balanced AS (SELECT transaction_id FROM postings GROUP BY transaction_id HAVING CAST(SUM(cost_amount) AS INT) = 0),
-     similar AS (SELECT id, transaction_id FROM postings WHERE account_id=? AND COALESCE(payee, "")=? AND COALESCE(description, "")=?)
+        similar AS (SELECT id, transaction_id FROM postings WHERE account_id=? AND COALESCE(payee, "")=? AND COALESCE(description, "")=?)
 SELECT similar.id, similar.transaction_id FROM similar JOIN balanced ON similar.transaction_id=balanced.transaction_id
 """
         tx.execute(

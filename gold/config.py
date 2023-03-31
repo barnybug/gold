@@ -39,7 +39,7 @@ class Truelayer:
 @dataclass
 class Config:
     importers: list[Importer]
-    truelayer: Truelayer
+    truelayer: Truelayer | None
     documents: Path = "documents"
     data: Path = "data"
     default_currency: str = "GBP"
@@ -51,7 +51,7 @@ class Config:
         self.extract = Extract(**self.extract) if self.extract else Extract([])
         self.data = Path(self.data).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
-        self.truelayer = Truelayer(**self.truelayer)
+        self.truelayer = Truelayer(**self.truelayer) if self.truelayer else None
 
 
 def load():

@@ -65,6 +65,11 @@ class Plugin:
             accounts = " ".join(str(p.account_id) for p in postings[1:])
             y.append(accounts)
 
+        if len(rows) < 2:
+            print("insufficient training data")
+            self.model = None
+            return
+
         model.fit(rows, y)
         self.model = model
         print("done")
@@ -81,6 +86,8 @@ class Plugin:
 
         if self.model is None:
             self.load_or_train(tx)
+            if self.model is None:
+                return
 
         row = self._features(posting)
         (accounts,) = self.model.predict([row])

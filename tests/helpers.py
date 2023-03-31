@@ -47,3 +47,12 @@ def sample_transaction(tmp_db: db.Connection, *postings):
             p = p._replace(transaction_id=transaction.id)
             tx.update(p, ["transaction_id"])
             yield tx.query(models.Posting).one(id=p.id)
+
+
+def sample_balanced_transaction(tmp_db: db.Connection, **kwargs):
+    p1, p2 = sample_postings(2, tmp_db, **kwargs)
+    with tmp_db.begin() as tx:
+        p1 = p1._replace(cost_amount=Decimal(2))
+        p2 = p2._replace(cost_amount=-Decimal(2))
+    p1, p2 = sample_transaction(tmp_db, p1, p2)
+    return p1, p2
