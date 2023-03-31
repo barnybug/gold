@@ -111,21 +111,6 @@ class UpdateTransactionEntry(NamedTuple):
         return tx.update(posting, ["transaction_id"])
 
 
-class GetTransactionEntry(NamedTuple):
-    key: bytes
-    transaction: str
-
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
-        # Lookup existing transaction
-        posting = tx.query(models.Posting).first(key=self.key)
-        if not posting:
-            raise ValueError(f"Missing posting referenced in transaction")
-        tx_lookup[self.transaction] = posting.transaction_id
-        return 0
-
-
 class UpdateAccountEntry(NamedTuple):
     name: str
     updates: dict
