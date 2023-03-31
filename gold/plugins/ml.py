@@ -70,8 +70,15 @@ class Plugin:
         print("done")
 
     def predict(
-        self, tx: db.Transaction, posting: models.Posting, account: models.Account
+        self,
+        tx: db.Transaction,
+        postings: list[models.Posting],
+        others_list: list[list[models.Posting]],
     ):
+        if len(postings) > 1:  # TODO: for > 1
+            return
+        posting = postings[0]
+
         if self.model is None:
             self.load_or_train(tx)
 
@@ -80,7 +87,7 @@ class Plugin:
         accounts = [int(a) for a in accounts.split(" ")]
         if accounts == [posting.account_id]:
             # Don't predict circular transactions
-            return []
+            return
         postings = []
         for account_id in accounts:
             p = models.Posting(
@@ -96,7 +103,7 @@ class Plugin:
                 cost_currency=posting.cost_currency,
             )
             postings.append(p)
-        return [postings]
+        yield postings
 
 
 def create(cfg: config.Config):

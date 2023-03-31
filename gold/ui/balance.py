@@ -1,7 +1,6 @@
+from datetime import datetime
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from decimal import Decimal
-import itertools
 from typing import Optional
 
 from textual.app import ComposeResult
@@ -33,36 +32,6 @@ from .postings import BalancingTable
 @dataclass
 class Proposal:
     postings: list[models.Posting]
-
-
-def sum_cost_amount(postings):
-    return sum((p.cost_amount for p in postings), Decimal())
-
-
-def pairings(postings: list[models.Posting], others_list: list[list[models.Posting]]):
-    amount = sum_cost_amount(postings).copy_negate()
-    currency = postings[0].cost_currency
-    earliest = min(p.timestamp for p in postings) - timedelta(days=14)
-    latest = max(p.timestamp for p in postings) + timedelta(days=14)
-    candidates = [
-        (others, sum_cost_amount(others))
-        for others in others_list
-        if earliest <= others[0].timestamp <= latest
-    ]
-    for n in range(1, len(candidates) + 1):
-        for combination in itertools.combinations(candidates, n):
-            total = sum(value for _, value in combination)
-            if total == amount:
-                # flatten list of lists
-                yield [p for c in combination for p in c[0]]
-
-    # for candidate in candidates:
-    #     if (
-    #         sum_cost_amount(others) == amount
-    #         and others[0].cost_currency == currency
-    #         and earliest <= others[0].timestamp <= latest
-    #     ):
-    #         yield others
 
 
 class PostingEditor(Screen):
@@ -163,7 +132,7 @@ FORMAT = "%Y-%m-%d %H:%M:%S"
 class TransactionScreen(Screen):
     BINDINGS = [
         ("a", "add_row", "Add row"),
-        ("backspace", "delete_row", "Delete row"),
+        ("d,backspace", "delete_row", "Delete row"),
         ("o", "ok", "OK"),
         ("escape", "app.pop_screen", "Close"),
     ]
@@ -202,7 +171,7 @@ class TransactionScreen(Screen):
             label.remove_class("valid")
             return False
 
-        total = sum_cost_amount(postings)
+        total = utils.sum_cost_amount(postings)
         currency = postings[0].cost_currency if postings else "GBP"
         label.update("Remainder: " + utils.format_amount(total, currency))
         label.set_class(total.is_zero(), "valid")
@@ -271,6 +240,7 @@ class TransactionScreen(Screen):
         self.transaction_done()
 
     def transaction_done(self):
+        self.postings = []
         self.app.pop_screen()
 
     def action_quit(self) -> None:
@@ -400,22 +370,18 @@ class BalanceScreen(TransactionScreen):
             postings = pending[0]
             self.skipped.update(p.id for p in postings)
 
-            # Pairings
-            for others in pairings(postings, pending[1:]):
-                proposals.append(Proposal(postings + others))
-
             # Suggestions
             loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins)
-            if len(postings) == 1:
-                # TODO: for > 1
-                posting = postings[0]
-                account = tx.query(models.Account).one(id=posting.account_id)
-                for plugin in loaded_plugins:
-                    for prediction in plugin.predict(tx, posting, account):
-                        proposals.append(Proposal(postings + prediction))
+            for plugin in loaded_plugins:
+                name = plugin.__module__
+                self.log.info(f"[b]{name}[/] plugin running")
+                for prediction in plugin.predict(tx, postings, pending[1:]):
+                    self.log.info(f"[b]{name}[/] prediction:", prediction)
+                    proposals.append(Proposal(postings + prediction))
 
             if not proposals:
                 # suggest empty if no others
+                self.log.info("empty suggestion")
                 proposals.append(Proposal(postings))
 
         self.proposals = proposals
@@ -439,28 +405,15 @@ class BalanceScreen(TransactionScreen):
     def on_button_pressed(self, event: Button.Pressed):
         if event.button.id == "skip":
             self.action_skip()
-        else:
-            super().on_button_pressed(event)
 
     def action_skip(self):
         self.next_proposal()
 
 
-def prompt_account(tx: db.Transaction, prompt: str, account_id: Optional[int]):
-    answer = tx.query(models.Account).one(id=account_id).name if account_id else ""
-    while True:
-        answer = utils.input_with_prefill(prompt, answer)
-        if not answer:
-            return None
-        account = tx.query(models.Account).first(name=answer)
-        if account:
-            return account
-
-
 def balancing_posting(
     postings: list[models.Posting], account: Optional[models.Account]
 ):
-    total = sum((p.cost_amount for p in postings), Decimal())
+    total = utils.sum_cost_amount(postings)
     return models.Posting(
         id=None,
         key=None,
