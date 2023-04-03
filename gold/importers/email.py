@@ -8,6 +8,8 @@ import logging
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from html.parser import HTMLParser
+
 
 import dateutil.parser
 from rich import print
@@ -17,6 +19,40 @@ from .. import data
 from .. import db
 from .. import models
 from .. import utils
+
+
+class HTMLFilter(HTMLParser):
+    def __init__(self, *args, **kwargs):
+        self.text = ""
+        self.in_body = False
+        super().__init__(*args, **kwargs)
+
+    def handle_starttag(self, tag: str, attrs):
+        attrs = dict(attrs)
+        if tag.lower() == "body":
+            self.in_body = True
+        elif self.in_body and tag.lower() in ("p", "br"):
+            self.text += "\n"
+        elif self.in_body and tag.lower() == "img" and attrs.get("alt"):
+            self.text += attrs["alt"]
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "body":
+            self.in_body = False
+        elif self.in_body and tag.lower() in ("tr"):
+            self.text += "\n"
+
+    def handle_data(self, data):
+        if self.in_body:
+            self.text += data
+
+    @classmethod
+    def convert_html_to_text(cls, html: str) -> str:
+        f = cls()
+        f.feed(html)
+        text = f.text.strip()
+        text = re.sub(r"[\n ]{2,}", "\n", text)
+        return text
 
 
 @dataclass
@@ -66,39 +102,59 @@ class Importer:
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
                 subject = email.header.decode_header(subject)[0][0].decode("utf-8")
-            text_parts = [
-                part
-                for part in message.walk()
-                if part.get_content_type() == "text/plain"
-            ]
-            if not text_parts:
-                logging.error(
-                    "No text parts in email: %r from %s",
-                    subject,
-                    message["From"],
+
+            def text():
+                text_parts = [
+                    part
+                    for part in message.walk()
+                    if part.get_content_type() == "text/plain"
+                ]
+                if not text_parts:
+                    raise ParseError("No plain text parts")
+                text_part = text_parts[0]
+                return text_part.get_payload(decode=True).decode(
+                    text_part.get_content_charset()
                 )
-                continue
-            text_part = text_parts[0]
-            text = text_part.get_payload(decode=True).decode(
-                text_part.get_content_charset()
-            )
+
+            def html():
+                html_parts = [
+                    part
+                    for part in message.walk()
+                    if part.get_content_type() == "text/html"
+                ]
+                if not html_parts:
+                    raise ParseError("No plain html parts")
+                html_part = html_parts[0]
+                html = html_part.get_payload(decode=True).decode(
+                    html_part.get_content_charset()
+                )
+                return HTMLFilter.convert_html_to_text(html)
 
             try:
                 date = dateutil.parser.parse(message["Date"])
                 if "Amazon" in subject:
-                    order = parse_amazon_text(text, subject, date)
-                    logging.info("Successfully parsed Amazon order: %s", order.order_id)
+                    order = parse_amazon_text(text(), subject, date)
+                    self.logger.info(
+                        "Successfully parsed Amazon order: %s", order.order_id
+                    )
                 elif "screwfix" in message["From"]:
-                    order = parse_screwfix_text(text, date)
-                    logging.info(
+                    order = parse_screwfix_text(text(), date)
+                    self.logger.info(
                         "Successfully parsed Screwfix order: %s", order.order_id
                     )
+                elif "eBay" in message["From"]:
+                    order = parse_ebay_text(html(), date)
+                    self.logger.info(
+                        "Successfully parsed eBay order: %s", order.order_id
+                    )
                 else:
-                    logging.warning("Skipping mail: %r", subject)
+                    self.logger.warning("Skipping mail: %r", subject)
                     continue
                 entries.extend(to_entries(order))
             except ParseError as ex:
-                logging.exception("Failed to parse: %r (%s)", message["Subject"], ex)
+                self.logger.exception(
+                    "Failed to parse: %r (%s)", message["Subject"], ex
+                )
         mbox.close()
 
         entries = data.dedup_entries(tx, entries)
@@ -191,7 +247,7 @@ def parse_screwfix_text(text, date):
     for m in re.finditer(
         r"(\w{5})\sx\s(\d+)\s([^£]+)\s(£[0-9.]+)", items_text, re.DOTALL
     ):
-        code, quantity, name, price = m.groups()
+        _, quantity, name, price = m.groups()
         name = name.replace("\n", " ")
         price, _ = utils.parse_value(price, "GBP")
         if quantity != "1":
@@ -206,6 +262,37 @@ def parse_screwfix_text(text, date):
         items=items,
         total=total,
         payments=None,
+    )
+
+
+def parse_ebay_text(text, date):
+    parse = re.search(
+        r"View order details\n(?:[^\n]+\n){2}([^\n]+).*?Total: (\S+).*?Order number: ([-\d]+).*?Your seller:\n(\w+).*?Postage\n([^\n]+)",
+        text,
+        re.DOTALL,
+    )
+
+    if not parse:
+        raise ParseError("Unable to parse ebay body")
+    # TODO multiple items
+    item_name, total, order_id, seller, postage = parse.groups()
+    total, _ = utils.parse_value(total, "GBP")
+    items = [Item(item_name, total, None, seller)]
+
+    if postage != "Free":
+        breakpoint()
+        pass  # TODO
+
+    payments = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
+    payments = [(a, utils.parse_value(b, "GBP")[0]) for a, b in payments]
+
+    return Order(
+        payee="eBay",
+        order_id=order_id,
+        date=date,
+        items=items,
+        total=total,
+        payments=payments,
     )
 
 
