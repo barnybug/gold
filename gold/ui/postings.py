@@ -11,36 +11,61 @@ from .. import utils
 from ..utils import Position
 
 
+def thread_marker(previous, posting, pnext):
+    if posting.transaction_id is None:
+        return "★ "
+    if previous and previous.transaction_id == posting.transaction_id:
+        if pnext and pnext.transaction_id == posting.transaction_id:
+            return "├─"
+        return "└─"
+    if pnext and pnext.transaction_id == posting.transaction_id:
+        return "┌─"
+    return "  "
+
+
 class PostingsTable(DataTable):
     postings = reactive(list[models.Posting])
     abbr_accounts = reactive(False)
+    thread_marker = reactive(False)
 
     def __init__(self, conn: db.Connection, **kwargs) -> None:
         self.conn = conn
         super().__init__(**kwargs)
         self.cursor_type = "row"
-        self.add_column("Date", width=12)
-        # TODO: size this to remainder of window dynamically
-        self.add_column("[i]Payee[/] Description", width=80)
-        self.add_column("Account")
-        self.add_column("Amount")
         self.zebra_stripes = True
 
+    def setup_columns(self):
+        self.add_column("Date", width=12)
+        # TODO: size this to remainder of window dynamically
+        # width = max(self.size.width, 10)
+        width = 80
+        self.add_column("[i]Payee[/] Description", width=width)
+        self.add_column("Account")
+        self.add_column("Amount")
+
     def watch_postings(self, postings: list[models.Posting]):
+        self.setup_rows()
+
+    def setup_rows(self):
         # remember row position
         row = self.cursor_row
-        if row >= len(postings):
-            row = max(len(postings) - 1, 0)
+        if row >= len(self.postings):
+            row = max(len(self.postings) - 1, 0)
 
         with self.conn.begin() as tx:
             rows = (
-                self.posting_row(tx, posting, i) for i, posting in enumerate(postings)
+                self.posting_row(tx, posting, i)
+                for i, posting in enumerate(self.postings)
             )
-            self.clear()
+            self.clear(True)
+            self.setup_columns()
             self.add_rows(rows)
 
         # restore row position
         self.cursor_coordinate = Coordinate(row, 0)
+
+        # set height
+        self.styles.height = max(len(self.postings) + 3, 7)  # + 2x border, header
 
     def select_posting(self, posting: models.Posting):
         row = self.postings.index(posting)
@@ -72,21 +97,28 @@ class PostingsTable(DataTable):
                 return account.abbr
             return account.name
 
+        parts = []
+        previous = self.postings[i - 1] if i > 0 else None
+        pnext = self.postings[i + 1] if i < len(self.postings) - 1 else None
+        if self.thread_marker:
+            parts.append(thread_marker(previous, posting, pnext))
+        if posting.payee:
+            parts.append((posting.payee, "bold"))
+            parts.append(" ")
+        if posting.description:
+            parts.append(posting.description)
         return [
             # Use Text explicitly to avoid parsing as markdown
             Text(posting.timestamp.strftime("%Y-%m-%d")),
-            Text.from_markup(
-                f"[i]{posting.payee or ''}[/] {posting.description or ''}".strip(),
-                emoji=False,
-            ),
+            Text.assemble(*parts),
             Text(account_name(posting)),
             self.format_amount(posting),
         ]
 
 
 class BalancingTable(PostingsTable):
-    def on_mount(self):
-        super().on_mount()
+    def setup_columns(self):
+        super().setup_columns()
         self.add_column("From")
 
     def posting_row(self, tx: db.Transaction, posting: models.Posting, i: int):
@@ -98,9 +130,9 @@ class BalancingTable(PostingsTable):
 class JournalTable(PostingsTable):
     balance = reactive(Position)
 
-    def on_mount(self):
+    def setup_columns(self):
+        super().setup_columns()
         self.add_column("Balance")
-        super().on_mount()
 
     def watch_postings(self, postings: list[models.Posting]):
         # Work backwards from latest balance

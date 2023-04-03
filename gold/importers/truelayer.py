@@ -2,11 +2,9 @@ import argparse
 import datetime
 from dataclasses import dataclass
 from decimal import Decimal
-import hashlib
 import http.server
 import json
 import logging
-from pathlib import Path
 import time
 import secrets
 import sys
@@ -81,6 +79,7 @@ class Importer:
 
 class Source:
     def __init__(self, cfg: config.Config, key: str):
+        self.logger = logging.getLogger(f"truelayer.{key}")
         self.cfg = cfg
         self.key = key
         self.state_path = cfg.data / f"truelayer.{key}.state"
@@ -119,12 +118,22 @@ class Source:
                 journal = data.Journal.open(self.cfg)
                 transactions.sort(key=lambda t: t.timestamp)
                 for trn in transactions:
+                    self.logger.debug(trn)
+                    transaction = None
                     if trn.provider_transaction_id:
                         # Most providers provide an immutable transaction id
-                        key = data.hash_key(trn.provider_transaction_id)
+                        if trn.meta.get("provider_category") == "EXCHANGE":
+                            # Currency exchange transactions generate multiple postings for the same transaction
+                            transaction = trn.provider_transaction_id
+                            key = data.hash_key(
+                                trn.provider_transaction_id, trn.currency
+                            )
+                        else:
+                            key = data.hash_key(trn.provider_transaction_id)
                     else:
                         # Amex doesn't, so use mutable
                         key = data.hash_key(trn.transaction_id)
+
                     posting = models.Posting(
                         id=None,
                         key=key,
@@ -138,7 +147,7 @@ class Source:
                         cost_currency=trn.currency,
                         transaction_id=None,
                     )
-                    entry = data.AddPostingEntry(posting, cfg["account"], None)
+                    entry = data.AddPostingEntry(posting, cfg["account"], transaction)
                     entries.append(entry)
 
         entries = data.dedup_entries(tx, entries)
@@ -190,7 +199,7 @@ class Source:
         if is_pending:
             url += "/pending"
         log_transaction = "pending transactions" if is_pending else "transactions"
-        logging.info(
+        self.logger.info(
             f'Fetching {log_transaction} for account {account["name"]} '
             f"({account_id})."
         )
@@ -203,20 +212,23 @@ class Source:
             },
         )
         if not r.ok:
-            logging.error("Error fetching transactions: %s", r.text)
+            self.logger.error("Error fetching transactions: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
-        logging.info(
+        self.logger.info(
             f"Fetched {len(results)} {log_transaction} for account "
             f'{account["name"]} ({account_id}).'
         )
         transactions = [Transaction(**result) for result in results]
-        # Post filter, as some don't honour the from
+        count = len(transactions)
+        # Post filter, as some providers don't honour the from
         transactions = [
             t
             for t in transactions
             if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])
         ]
+        if len(transactions) != count:
+            self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
 
 
@@ -229,7 +241,7 @@ class Source:
 #             'accounts': f'https://api.truelayer.com/data/v1/accounts/{account_id}/balance',
 #             'cards': f'https://api.truelayer.com/data/v1/cards/{account_id}/balance',
 #         }
-#         logging.info(
+#         self.logger.info(
 #             f'Fetching balance for account {account["name"]} ({account_id}).')
 #         r = requests.get(url[typ], headers=self._auth_headers)
 #         if not r.ok:

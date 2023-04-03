@@ -17,6 +17,7 @@ from textual.widgets import (
 )
 from textual.containers import Vertical
 
+from .accounts import AccountsScreen
 from .balance import BalanceScreen, TransactionScreen, empty_posting
 from .postings import JournalTable, PostingsTable
 from .. import config
@@ -170,6 +171,7 @@ class Journal(Static):
         ("b", "push_screen('balance')", "Balance screen"),
         ("c", "copy_transaction", "Copy transaction"),
         ("e", "edit_transaction", "Edit transaction"),
+        ("m", "push_screen('accounts')", "Accounts screen"),
         ("/", "search", "Search"),
         ("escape", "escape", "Clear filters"),
     ]
@@ -187,6 +189,7 @@ class Journal(Static):
             yield SearchInput(id="search", placeholder="Search")
             postings = JournalTable(self.conn, id="postings")
             postings.abbr_accounts = True
+            postings.thread_marker = True
             postings.focus()
             yield postings
 
@@ -203,10 +206,6 @@ class Journal(Static):
 
     def on_input_changed(self, event: Input.Changed):
         if event.input.id == "search":
-            self.load_data()
-
-    def on_input_submitted(self, event: Input.Submitted):
-        if event.input.id == "account":
             self.load_data()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected):
@@ -354,13 +353,19 @@ class GoldApp(App):
         self.cfg = config.load()
         self.conn = db.connect(self.cfg.data)
         self.install_screen(BalanceScreen(self.cfg, self.conn), "balance")
+        self.install_screen(AccountsScreen(self.cfg, self.conn), "accounts")
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
         return super().compose()
 
     def action_quit(self) -> None:
-        self.push_screen(dialog.Dialog("Are you sure you want to quit?"))
+        if isinstance(self.screen, MainScreen):
+            # Exit straight away from main screen
+            self.exit()
+        else:
+            # Prompt to confirm if quitting from one of the other screens
+            self.push_screen(dialog.Dialog("Are you sure you want to quit?"))
 
     def on_dialog_confirm(self):
         self.exit()

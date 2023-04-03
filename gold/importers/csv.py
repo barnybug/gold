@@ -1,8 +1,9 @@
 import argparse
 import csv
 import logging
-
 from pathlib import Path
+
+from rich import print
 
 from .. import config
 from .. import data
@@ -158,7 +159,7 @@ class Importer:
         files = args.source
         for path in files:
             # TODO recurse directories
-            print(f"Importing '{path}'... ", end="", flush=True)
+            print(f"Importing '{path}'... ")
             with conn.begin() as tx:
                 stats = self.process(tx, Path(path), args, tx_lookup)
             total_stats += stats

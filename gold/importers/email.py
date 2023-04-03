@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 import dateutil.parser
+from rich import print
 
 from .. import config
 from .. import data
@@ -42,6 +43,7 @@ class ParseError(Exception):
 
 class Importer:
     def __init__(self, cfg: config.Config):
+        self.logger = logging.getLogger("email")
         self.cfg = cfg
 
     def run(self, conn: db.Connection, args: argparse.Namespace):
@@ -49,7 +51,7 @@ class Importer:
 
         files = args.source
         for path in files:
-            print(f"Importing '{path}'... ", end="", flush=True)
+            print(f"Importing '{path}'... ")
             with conn.begin() as tx:
                 stats = self.process(tx, Path(path))
             total_stats += stats
@@ -61,6 +63,9 @@ class Importer:
         entries = []
         mbox = mailbox.mbox(path)
         for message in mbox:
+            subject = message["Subject"]
+            if subject.startswith("="):  # Handle jibberish encoded headers
+                subject = email.header.decode_header(subject)[0][0].decode("utf-8")
             text_parts = [
                 part
                 for part in message.walk()
@@ -69,7 +74,7 @@ class Importer:
             if not text_parts:
                 logging.error(
                     "No text parts in email: %r from %s",
-                    message["Subject"],
+                    subject,
                     message["From"],
                 )
                 continue
@@ -80,9 +85,6 @@ class Importer:
 
             try:
                 date = dateutil.parser.parse(message["Date"])
-                subject = message["Subject"]
-                if subject.startswith("="):  # Handle jibberish encoded headers
-                    subject = email.header.decode_header(subject)[0][0].decode("utf-8")
                 if "Amazon" in subject:
                     order = parse_amazon_text(text, subject, date)
                     logging.info("Successfully parsed Amazon order: %s", order.order_id)
@@ -209,8 +211,8 @@ def parse_screwfix_text(text, date):
 
 def to_entries(order: Order) -> list[data.AddPostingEntry]:
     item_total = sum(item.price for item in order.items)
-    if order.payments is not None:
-        payments_total = sum([p[1] for p in order.payments])
+    if order.payments:
+        payments_total = sum(p[1] for p in order.payments)
         if order.total != payments_total:
             logging.warning(
                 "Order: %s - payments does not equal total: %s != %s",
@@ -218,6 +220,9 @@ def to_entries(order: Order) -> list[data.AddPostingEntry]:
                 payments_total,
                 order.total,
             )
+        payments = dict(order.payments)
+    else:
+        payments = {}
 
     timestamp = order.date.astimezone(None).replace(tzinfo=None, microsecond=0)
     postings = [
@@ -244,13 +249,14 @@ def to_entries(order: Order) -> list[data.AddPostingEntry]:
         data.AddPostingEntry(posting, "Expenses:FIXME", transaction)
         for posting in postings
     ]
+
     if item_total != order.total:
         # discounted
         diff = item_total - order.total
         account = "Expenses:FIXME" if diff.is_signed() else "Equity:Amazon:Promotion"
         posting = models.Posting(
             id=None,
-            key=data.hash_key(f"{order.payee}/{order.order_id}/{len(postings)}"),
+            key=data.hash_key(f"{order.payee}/{order.order_id}/Promotion"),
             timestamp=timestamp,
             account_id=None,
             payee="Amazon",
@@ -263,6 +269,25 @@ def to_entries(order: Order) -> list[data.AddPostingEntry]:
             source_id=None,
         )
         entries.append(data.AddPostingEntry(posting, account, transaction))
+
+    if "Gift Card" in payments:
+        posting = models.Posting(
+            id=None,
+            key=data.hash_key(f"{order.payee}/{order.order_id}/Gift Card"),
+            timestamp=timestamp,
+            account_id=None,
+            payee="Amazon",
+            description="Gift Card",
+            amount=-payments["Gift Card"],
+            currency="GBP",
+            cost_amount=-payments["Gift Card"],
+            cost_currency="GBP",
+            transaction_id=None,
+            source_id=None,
+        )
+        entries.append(
+            data.AddPostingEntry(posting, "Assets:Gifts:Amazon", transaction)
+        )
 
     return entries
 

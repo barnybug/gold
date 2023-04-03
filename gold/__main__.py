@@ -4,6 +4,9 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from rich import print
+from rich.logging import RichHandler
+
 from . import checks
 from . import config
 from . import db
@@ -23,7 +26,7 @@ class Commands:
         mod = __import__("gold.importers.%s" % args.format, fromlist=["gold.importers"])
         importer = mod.create(self.cfg)
         stats = importer.run(conn, args)
-        print(stats)
+        print(str(stats))
 
     def journal(self, args):
         journal = data.Journal.open(self.cfg)
@@ -50,7 +53,13 @@ class Commands:
 
     def create_parser(self):
         parser = argparse.ArgumentParser()
-        parser.add_argument("-l", "--log-level", type=str)
+        parser.add_argument(
+            "-l",
+            "--log-level",
+            type=str,
+            choices=logging._levelToName.values(),
+            default="ERROR",
+        )
         subparsers = parser.add_subparsers(required=True)
 
         check_parser = subparsers.add_parser("check")
@@ -90,11 +99,6 @@ def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
             # Copy entries to a new journal
             new_journal = data.Journal(tempdir)
             for i, log in enumerate(journal):
-                # if i == 59:
-                #     # replace
-                #     t = data.Journal(Path("~/Sync/gold/temp").expanduser())
-                #     log = list(t)[0]
-                #     print(f"Replaced {i:05d}: {log.timestamp:%x %X}: {log.description}")
                 if i in drop:
                     print(f"Dropped {i:05d}: {log.timestamp:%x %X}: {log.description}")
                     continue
@@ -132,10 +136,14 @@ def backup_and_replace(old: Path, new: Path):
 
 
 def configure_logging(args):
-    if args.log_level:
-        level = getattr(logging, args.log_level)
-        logging.basicConfig(level=level, format="%(levelname)s %(message)s")
-        logging.root.setLevel(level)
+    level = getattr(logging, args.log_level)
+    logging.basicConfig(
+        level=level,
+        datefmt="[%X]",
+        format="%(message)s",
+        handlers=[RichHandler()],
+    )
+    logging.root.setLevel(level)
 
 
 def main():

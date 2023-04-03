@@ -81,13 +81,13 @@ WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
 
     _check(
         tx,
-        "zero closing balance",
+        "zero closing balance on Assets and Liabilities accounts",
         """
 SELECT a.name, SUM(p.amount)
 FROM postings p
 JOIN accounts a
 ON p.account_id=a.id
-WHERE a.closed IS NOT NULL
+WHERE a.closed IS NOT NULL AND (a.name LIKE "Assets:%" OR a.name LIKE "Liabilities:%")
 GROUP BY a.id, p.currency
 HAVING SUM(p.amount) != 0
 """,

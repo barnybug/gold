@@ -53,14 +53,14 @@ PostingEditor #title {
 
 PostingEditor #grid {
     layout: grid;
-    padding: 2 4;
+    padding: 1 4;
     width: 60%;
-    height: 34;
-    border: thick $background-lighten-3 80%;
-    background: $surface 50%;
+    height: 32;
+    border: thick $background-lighten-2 80%;
+    background: $primary-darken-3 50%;
 
     grid-size: 3;
-    grid-columns: 1fr 1fr 4fr;
+    grid-columns: 1fr 16 4fr;
     grid-rows: 3;
     grid-gutter: 1;
 }
@@ -81,11 +81,11 @@ PostingsTable {
     height: 20%;
 }
 
-#buttons {
+TransactionScreen #buttons {
     layout: horizontal;
 }
 
-#buttons Button {
+TransactionScreen #buttons Button {
     margin: 2;
 }
 
@@ -123,4 +123,30 @@ Dialog #question {
 
 Dialog Button {
     width: 100%;
+}
+
+AddScreen {
+    align: center middle;
+}
+
+AddScreen #buttons {
+    layout: horizontal;
+}
+
+AddScreen Button {
+    margin: 2;
+    width: 1fr;
+}
+
+RenameScreen {
+    align: center middle;
+}
+
+RenameScreen #buttons {
+    layout: horizontal;
+}
+
+RenameScreen Button {
+    margin: 2;
+    width: 1fr;
 }
