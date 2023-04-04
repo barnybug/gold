@@ -4,7 +4,7 @@ from decimal import Decimal
 from functools import cache
 from pathlib import Path
 import sqlite3
-from typing import Generic, TypeVar
+from typing import Generic, NamedTuple, TypeVar, Type
 
 
 class Connection:
@@ -25,9 +25,6 @@ class MissingRecord(Exception):
 
 class DuplicateKeyError(Exception):
     pass
-
-
-T = TypeVar("T")
 
 
 def eq(a, b):
@@ -68,9 +65,12 @@ def and_(*args):
     return (sql, values)
 
 
+T = TypeVar("T", bound=NamedTuple)
+
+
 @dataclass
-class Query:
-    cls: type
+class Query(Generic[T]):
+    cls: Type[T]
     tx: "Transaction"
     terms: list = field(default_factory=list)
     order: str | None = None
@@ -81,7 +81,7 @@ class Query:
     def __str__(self) -> str:
         return self._query()[0]
 
-    def _query(self, columns=None):
+    def _query(self, columns=None) -> tuple[str, list]:
         table = self.cls.__name__.lower() + "s"
         if columns is None:
             columns = self.cls._fields
@@ -123,23 +123,23 @@ class Query:
             return row
         return None
 
-    def filter(self, *terms) -> "Query":
+    def filter(self, *terms) -> "Query[T]":
         return replace(self, terms=self.terms + list(terms))
 
-    def filter_by(self, **kwargs) -> "Query":
+    def filter_by(self, **kwargs) -> "Query[T]":
         terms = [eq(field, kwargs[field]) for field in kwargs]
         return self.filter(*terms)
 
-    def limit(self, limit) -> "Query":
+    def limit(self, limit) -> "Query[T]":
         return replace(self, limits=limit)
 
-    def order_by(self, order) -> "Query":
+    def order_by(self, order) -> "Query[T]":
         return replace(self, order=order)
 
-    def group_by(self, group) -> "Query":
+    def group_by(self, group) -> "Query[T]":
         return replace(self, group=group)
 
-    def having(self, having) -> "Query":
+    def having(self, having) -> "Query[T]":
         return replace(self, havings=having)
 
     @cache
@@ -150,7 +150,7 @@ class Query:
         self.tx.insert(self.cls(id=None, **kwargs))
         return self.cls(id=self.tx.lastrowid, **kwargs)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return (
             hash(self.cls)
             ^ hash(tuple(self.terms))
@@ -158,7 +158,7 @@ class Query:
             ^ hash(self.limits)
         )
 
-    def __eq__(self, b):
+    def __eq__(self, b) -> bool:
         return (
             self.cls == b.cls
             and self.terms == b.terms
@@ -195,7 +195,7 @@ class Transaction:
     def __init__(self, cu: sqlite3.Cursor):
         self.cu = cu
 
-    def execute(self, sql, params={}):
+    def execute(self, sql: str, params: list = []):
         self.cu.execute(sql, params)
 
     def __iter__(self):
@@ -210,7 +210,7 @@ class Transaction:
     def fetchmany(self, size: int | None = 1):
         return self.cu.fetchmany(size)
 
-    def query(self, cls) -> Query:
+    def query(self, cls: type[T]) -> Query[T]:
         return Query(cls, self, [])
 
     def insert(self, obj, or_ignore=False):
