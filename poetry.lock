@@ -1108,14 +1108,14 @@ files = [
 
 [[package]]
 name = "textual"
-version = "0.17.1"
+version = "0.17.3"
 description = "Modern Text User Interface framework"
 category = "main"
 optional = false
 python-versions = ">=3.7,<4.0"
 files = [
-    {file = "textual-0.17.1-py3-none-any.whl", hash = "sha256:d9d99f536952ed056459bcd2c1f0199daff6922eef49774613142def10e5eda3"},
-    {file = "textual-0.17.1.tar.gz", hash = "sha256:1745014ea6c32415533b5edfe47fdcd1c01125a3fe9ba4fefbdc73600bd156d1"},
+    {file = "textual-0.17.3-py3-none-any.whl", hash = "sha256:b9808fb3427d786a26db8723fdfd78c9a34f9a528f412920daafe8af9fc6a5a9"},
+    {file = "textual-0.17.3.tar.gz", hash = "sha256:e9f5f7d740ce592974580679e46230e85b56a568203a80dcfbbc1a4159c1f2a6"},
 ]
 
 [package.dependencies]

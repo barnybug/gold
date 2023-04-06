@@ -3,6 +3,18 @@
     height: 3;
 }
 
+#buttons {
+    layout: horizontal;
+    height: 7;
+    width: 50%;
+    align: center middle;
+    overflow: hidden hidden;
+}
+
+#buttons Button {
+    margin: 2;
+}
+
 #balance {
     /* max-height: 50%; */
     height: 100%;
@@ -81,14 +93,6 @@ PostingsTable {
     height: 20%;
 }
 
-TransactionScreen #buttons {
-    layout: horizontal;
-}
-
-TransactionScreen #buttons Button {
-    margin: 2;
-}
-
 #remainder {
     color: red;
     align: right middle;
@@ -98,11 +102,11 @@ TransactionScreen #buttons Button {
     color: green;
 }
 
-Dialog {
+ModalScreen {
     align: center middle;
 }
 
-Dialog Grid {
+Dialog #grid {
     grid-size: 2;
     grid-gutter: 1 2;
     grid-rows: 1fr 3;
@@ -125,28 +129,53 @@ Dialog Button {
     width: 100%;
 }
 
-AddScreen {
+AccountsScreen {
+    overflow-y: hidden;
     align: center middle;
 }
 
-AddScreen #buttons {
-    layout: horizontal;
+AccountsScreen AccountsTable {
+    border: solid $primary;
+    height: 1fr;
 }
 
-AddScreen Button {
-    margin: 2;
+AccountsScreen #buttons {
+    height: 6;
     width: 1fr;
 }
 
-RenameScreen {
+AccountsScreen Button {
+    margin: 2;
+    width: 30;
+}
+
+EditAccountScreen>Container {
+    width: 60%;
+    height: 30;
+    border: thick $background-lighten-2 80%;
+    background: $primary-darken-3 50%;
+    padding: 2 4;
+}
+
+EditAccountScreen #grid {
+    layout: grid;
+    padding: 1 5;
+
+    grid-size: 2;
+    grid-columns: 1fr 4fr;
+    grid-rows: 3;
+    grid-gutter: 1;
+}
+
+EditAccountScreen #title {
+    text-style: bold;
+}
+
+EditAccountScreen #buttons {
     align: center middle;
-}
-
-RenameScreen #buttons {
-    layout: horizontal;
-}
-
-RenameScreen Button {
-    margin: 2;
     width: 1fr;
+}
+
+EditAccountScreen Button {
+    width: 30;
 }

@@ -8,7 +8,7 @@ from textual.widgets import Button, Label
 class Dialog(ModalScreen):
     BINDINGS = [
         ("enter, o, q, ctrl+c", "confirm", "Confirm"),
-        ("escape, c", "cancel", "Cancel"),
+        ("escape, c", "app.pop_screen", "Cancel"),
     ]
 
     class Confirm(Message):
@@ -16,24 +16,20 @@ class Dialog(ModalScreen):
 
     def __init__(self, question: str, **kwargs):
         self.question = question
-        super().__init__(**kwargs)
+        super().__init__(classes="modal", **kwargs)
 
     def compose(self) -> ComposeResult:
-        yield Grid(
-            Label(self.question, id="question"),
-            Button("[u]O[/]K", variant="primary", id="confirm"),
-            Button("[u]C[/]ancel", variant="error", id="cancel"),
-        )
+        with Grid(id="grid"):
+            yield Label(self.question, id="question")
+            yield Button("[u]O[/]K", variant="primary", id="confirm")
+            yield Button("[u]C[/]ancel", variant="error", id="cancel")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "confirm":
             self.action_confirm()
         else:
-            self.action_cancel()
+            self.app.pop_screen()
 
     def action_confirm(self):
         self.app.pop_screen()
         self.app.screen.post_message(self.Confirm())
-
-    def action_cancel(self):
-        self.app.pop_screen()

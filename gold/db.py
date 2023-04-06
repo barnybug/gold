@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
@@ -282,7 +283,34 @@ def convert_decimal(val):
     return Decimal(val.decode("utf-8")).scaleb(-2)
 
 
-sqlite3.register_converter("DECIMALINT", convert_decimal)
+sqlite3.register_converter("decimalint", convert_decimal)
+
+
+def adapt_datetime(val: datetime):
+    if val.tzinfo:  # convert to UTC for storage
+        val = val.astimezone(timezone.utc).replace(tzinfo=None)
+    return val.isoformat(" ")
+
+
+sqlite3.register_adapter(datetime, adapt_datetime)
+
+
+def convert_timestamp(val):
+    """Convert from db to datetime object."""
+    datepart, timepart = val.split(b" ")
+    year, month, day = map(int, datepart.split(b"-"))
+    timepart_full = timepart.split(b".")
+    hours, minutes, seconds = map(int, timepart_full[0].split(b":"))
+    if len(timepart_full) == 2:
+        microseconds = int("{:0<6.6}".format(timepart_full[1].decode()))
+    else:
+        microseconds = 0
+
+    val = datetime(year, month, day, hours, minutes, seconds, microseconds)
+    return val.replace(tzinfo=timezone.utc)
+
+
+sqlite3.register_converter("timestamp", convert_timestamp)
 
 
 def clear(path: Path):

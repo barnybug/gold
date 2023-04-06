@@ -86,6 +86,7 @@ class Position(dict[str, Decimal]):
 FORMATS = [
     "%Y-%m-%dT%H:%M:%S.%f%z",
     "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%d %H:%M:%S%z",
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%d",
     "%Y%m%d",
@@ -104,6 +105,13 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
             pass
 
     raise ValueError("Unparseable timestamp: %r" % s)
+
+
+def format_timestamp(d: datetime | None) -> str:
+    if d is None:
+        return ""
+    print(d, d.astimezone(None))
+    return d.astimezone(None).strftime("%Y-%m-%d %H:%M:%S")
 
 
 @dataclass
