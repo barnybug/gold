@@ -103,6 +103,50 @@ def test_amex():
         },
     }
     t = make_transaction(row)
-    assert t.description == "CO-OP COMMERCIAL ROAD LONDON"
+    assert t.description == "COMMERCIAL ROAD LONDON"
     assert t.payee == "Co-op"
     assert t.amount == Decimal("-2.40")
+
+
+def test_amex2():
+    row = {
+        "timestamp": "2023-03-19T00:00:00Z",
+        "description": "SAINSBURY'S EXAMPLETON",
+        "transaction_type": "DEBIT",
+        "transaction_category": "DEBIT",
+        "transaction_classification": ["Shopping"],
+        "merchant_name": "Sainsbury's",
+        "amount": 6.9,
+        "currency": "GBP",
+        "transaction_id": "6398d7d27c7175b2c40f437daa492166",
+        "meta": {
+            "provider_merchant_name": "SAINSBURYS",
+            "transaction_type": "DEBIT",
+            "provider_reference": "AT230790034000011842302",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == "EXAMPLETON"
+    assert t.payee == "Sainsbury's"
+
+
+def test_amex3():
+    row = {
+        "timestamp": "2023-03-24T00:00:00Z",
+        "description": "ALDI EXAMPLETON 123456 EXAMPLETON",
+        "transaction_type": "DEBIT",
+        "transaction_category": "DEBIT",
+        "transaction_classification": ["Shopping", "Groceries"],
+        "merchant_name": "Aldi",
+        "amount": 19.6,
+        "currency": "GBP",
+        "transaction_id": "6ce6ef83fc063c51fd7e3d371ecb824d",
+        "meta": {
+            "provider_merchant_name": "ALDI",
+            "transaction_type": "DEBIT",
+            "provider_reference": "AT230840033000011851091",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == "EXAMPLETON 123456 EXAMPLETON"
+    assert t.payee == "Aldi"

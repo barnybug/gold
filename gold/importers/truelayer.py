@@ -73,6 +73,8 @@ def make_transaction(row: dict):
     if payee and payee.lower().endswith(description.lower()):
         # Remove redundant description
         description = ""
+    if payee and description.lower().startswith(payee.lower()):
+        description = description[len(payee) :].strip()
     row["payee"] = payee
     row["description"] = description
 
@@ -167,7 +169,7 @@ class Source:
                     entries.append(entry)
 
         entries = data.dedup_entries(tx, entries)
-        print("%d entries" % len(entries))
+        print("%d new entries" % len(entries))
         if not entries:
             return utils.ImportStats()
 
