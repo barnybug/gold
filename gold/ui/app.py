@@ -163,7 +163,7 @@ class SearchInput(Input):
         self.app.screen.focus_next()
 
 
-class Journal(Static):
+class MainScreen(Screen):
     account_selected: Account | None = None
 
     BINDINGS = [
@@ -180,10 +180,12 @@ class Journal(Static):
         super().__init__(**kwargs)
         self.cfg = cfg
         self.conn = conn
+        self._changes_refresh = 0
         with conn.begin() as tx:
             self.root_account = build_account_tree(tx)
 
     def compose(self) -> ComposeResult:
+        yield Header()
         yield AccountsTree(self.root_account, id="tree")
         with Vertical():
             yield SearchInput(id="search", placeholder="Search")
@@ -196,6 +198,7 @@ class Journal(Static):
             table = PostingsTable(self.conn, id="details")
             table.abbr_accounts = True
             yield table
+        yield Footer()
 
     def on_mount(self):
         self.load_data()
@@ -217,6 +220,14 @@ class Journal(Static):
             table = self.query_one("#details", PostingsTable)
             if table.display:
                 self.display_row()
+
+    def _on_screen_resume(self) -> None:
+        # check for data changes
+        if self.conn.total_changes > self._changes_refresh:
+            # TODO: refresh account tree totals
+            self.load_data()
+            self._changes_refresh = self.conn.total_changes
+        return super()._on_screen_resume()
 
     def current_transaction(self):
         table = self.query_one("#postings", PostingsTable)
@@ -311,32 +322,6 @@ class Journal(Static):
             input.value = ""
             if input.has_focus:
                 self.query_one("#postings", PostingsTable).focus()
-
-    def on_data_refresh(self):
-        # TODO: refresh account tree totals
-        self.load_data()
-
-
-class MainScreen(Screen):
-    def __init__(self, cfg, conn, **kwargs) -> None:
-        self.cfg = cfg
-        self.conn = conn
-        self._changes_refresh = 0
-        super().__init__(**kwargs)
-
-    def _on_screen_resume(self) -> None:
-        # check for data changes
-        if self.conn.total_changes > self._changes_refresh:
-            journal = self.query_one(Journal)
-            journal.post_message(DataRefresh())
-            self._changes_refresh = self.conn.total_changes
-        return super()._on_screen_resume()
-
-    def compose(self) -> ComposeResult:
-        """Create child widgets for the app."""
-        yield Header()
-        yield Journal(self.cfg, self.conn, id="journal")
-        yield Footer()
 
 
 class GoldApp(App):

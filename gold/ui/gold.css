@@ -26,14 +26,13 @@
     width: 50;
 }
 
-#journal {
-    /* max-height: 50%; */
-    height: 100%;
+MainScreen #postings {
+    height: 1fr;
+    max-height: 1fr;
 }
 
-#details {
+MainScreen #details {
     dock: bottom;
-    height: 7;
     display: none;
     background: $panel;
     border: solid $primary;
@@ -41,10 +40,6 @@
 
 BalanceApp #postings {
     height: 10;
-}
-
-Journal #postings {
-    height: 100%;
 }
 
 #search {

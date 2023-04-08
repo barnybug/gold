@@ -1,0 +1,108 @@
+from datetime import datetime
+from decimal import Decimal
+
+from gold.importers.truelayer import make_transaction
+
+
+def test_monzo():
+    row = {
+        "timestamp": "2023-04-07T08:37:08.845Z",
+        "description": "Bob Dole",
+        "transaction_type": "DEBIT",
+        "transaction_category": "TRANSFER",
+        "transaction_classification": [],
+        "amount": -100.0,
+        "currency": "GBP",
+        "transaction_id": "82a21a34b89969dd3cb01afe8c4cca81",
+        "provider_transaction_id": "tx_0000AUP3t1YJAISi4WiPtj",
+        "normalised_provider_transaction_id": "txn-70caa6589faf6412e",
+        "meta": {
+            "provider_category": "payport_faster_payments",
+            "transaction_type": "Debit",
+            "provider_id": "tx_0000AUP3t1YJAISi4WiPtj",
+            "counter_party_preferred_name": "Bob Dole",
+        },
+    }
+    t = make_transaction(row)
+    assert t.timestamp == datetime(2023, 4, 7, 8, 37, 8)
+    assert t.description == ""
+    assert t.payee == "Bob Dole"
+    assert t.amount == Decimal("-100")
+
+
+def test_firstdirect():
+    row = {
+        "timestamp": "2023-03-24T00:00:00Z",
+        "description": "COLLEGE OF EXAMPLEEXAMPLETON",
+        "transaction_type": "DEBIT",
+        "transaction_category": "PURCHASE",
+        "transaction_classification": ["Education"],
+        "merchant_name": "College of Exampleton",
+        "amount": -2.4,
+        "currency": "GBP",
+        "transaction_id": "2996c8737758a3f58275ef84e4109843",
+        "provider_transaction_id": "2432023083175126760080000-0521M10000000000002400000000000002400000000000)))",
+        "normalised_provider_transaction_id": "txn-419514f3d2b4004c4",
+        "running_balance": {"currency": "GBP", "amount": 123.45},
+        "meta": {
+            "provider_reference": "COLLEGE OF EXAMPLEEXAMPLETON",
+            "provider_category": ")))",
+            "transaction_type": "Debit",
+            "provider_id": "2432023083175126760080000-0521M10000000000002400000000000002400000000000)))",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == ""
+    assert t.payee == "College of Exampleton"
+    assert t.amount == Decimal("-2.40")
+    assert t.running_balance == Decimal("123.45")
+    assert t.running_currency == "GBP"
+
+
+def test_firstdirect2():
+    row = {
+        "timestamp": "2023-04-07T00:00:00Z",
+        "description": "Joint account Bills",
+        "transaction_type": "DEBIT",
+        "transaction_category": "BILL_PAYMENT",
+        "transaction_classification": [],
+        "amount": -50.0,
+        "currency": "GBP",
+        "transaction_id": "9b15af04e2b0ebac419ecc32bac704ea",
+        "provider_transaction_id": "0732023097093603059240000-0223P10000000008000000000000008000000000000000BP",
+        "normalised_provider_transaction_id": "txn-5e7a17f2e0a949417",
+        "running_balance": {"currency": "GBP", "amount": 10.00},
+        "meta": {
+            "provider_reference": "Joint account     Bills",
+            "provider_category": "BP",
+            "transaction_type": "Debit",
+            "provider_id": "0732023097093603059240000-0223P10000000008000000000000008000000000000000BP",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == "Bills"
+    assert t.payee == "Joint account"
+    assert t.amount == Decimal("-50.00")
+
+
+def test_amex():
+    row = {
+        "timestamp": "2023-04-06T00:00:00Z",
+        "description": "CO-OP COMMERCIAL ROAD LONDON",
+        "transaction_type": "DEBIT",
+        "transaction_category": "DEBIT",
+        "transaction_classification": ["Shopping", "Groceries"],
+        "merchant_name": "Co-op",
+        "amount": 2.4,
+        "currency": "GBP",
+        "transaction_id": "61b7d4c14dab6f9ef6aff015efcc9ac2",
+        "meta": {
+            "provider_merchant_name": "CO-OP FOOD - COMMERCIAL ROAD",
+            "transaction_type": "DEBIT",
+            "provider_reference": "AT230970049000011785607",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == "CO-OP COMMERCIAL ROAD LONDON"
+    assert t.payee == "Co-op"
+    assert t.amount == Decimal("-2.40")

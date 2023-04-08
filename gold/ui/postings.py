@@ -38,7 +38,7 @@ class PostingsTable(DataTable):
         self.add_column("Date", width=12)
         # TODO: size this to remainder of window dynamically
         # width = max(self.size.width, 10)
-        width = 80
+        width = 75
         self.add_column("[i]Payee[/] Description", width=width)
         self.add_column("Account")
         self.add_column("Amount")

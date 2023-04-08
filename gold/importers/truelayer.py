@@ -6,6 +6,7 @@ import http.server
 import json
 import logging
 import time
+import re
 import secrets
 import sys
 from typing import Any, Optional
@@ -13,6 +14,7 @@ import urllib.parse
 import webbrowser
 
 import requests
+from rich.pretty import pretty_repr
 
 from .. import config
 from .. import data
@@ -36,31 +38,45 @@ class Transaction:
     currency: str
     transaction_id: str
     meta: dict
+    payee: str | None = None
     provider_transaction_id: Optional[str] = None
     normalised_provider_transaction_id: Optional[str] = None
     merchant_name: Optional[str] = None
     running_balance: Optional[Decimal] = None
     running_currency: Optional[str] = None
 
-    @property
-    def payee(self):
-        if self.merchant_name:
-            return self.merchant_name
-        if "counter_party_preferred_name" in self.meta:
-            return self.meta["counter_party_preferred_name"]
-        if "provider_merchant_name" in self.meta:
-            return self.meta["provider_merchant_name"]
-        return None
 
-    def __post_init__(self):
-        self.timestamp = utils.parse_timestamp(self.timestamp)
-        self.amount = Decimal("%.02f" % self.amount)
-        # Ensure credit cards set sign correctly
-        sign = Decimal("1") if self.transaction_type == "CREDIT" else Decimal("-1")
-        self.amount = self.amount.copy_sign(sign)
-        if bal := self.running_balance:
-            self.running_balance = Decimal("%.02f" % bal["amount"])
-            self.running_currency = bal["currency"]
+def make_transaction(row: dict):
+    row["timestamp"] = utils.parse_timestamp(row["timestamp"])
+    row["amount"] = Decimal("%.02f" % row["amount"])
+    # Ensure credit cards set sign correctly
+    sign = Decimal("1") if row["transaction_type"] == "CREDIT" else Decimal("-1")
+    row["amount"] = row["amount"].copy_sign(sign)
+    if bal := row.get("running_balance"):
+        row["running_balance"] = Decimal("%.02f" % bal["amount"])
+        row["running_currency"] = bal["currency"]
+    provider_reference = row["meta"].get("provider_reference")
+    description = row["description"]
+    meta = row["meta"]
+    payee = None
+    if provider_reference and re.sub(r"\s+", " ", provider_reference) == description:
+        # Firstdirect
+        description = provider_reference[18:]
+        payee = provider_reference[:18].strip()
+    if row.get("merchant_name"):
+        payee = row["merchant_name"]
+    elif "counter_party_preferred_name" in meta:
+        payee = meta["counter_party_preferred_name"]
+    elif "provider_merchant_name" in meta:
+        payee = meta["provider_merchant_name"]
+
+    if payee and payee.lower().endswith(description.lower()):
+        # Remove redundant description
+        description = ""
+    row["payee"] = payee
+    row["description"] = description
+
+    return Transaction(**row)
 
 
 class Importer:
@@ -219,7 +235,8 @@ class Source:
             f"Fetched {len(results)} {log_transaction} for account "
             f'{account["name"]} ({account_id}).'
         )
-        transactions = [Transaction(**result) for result in results]
+        self.logger.debug("results:\n%s", pretty_repr(results))
+        transactions = [make_transaction(result) for result in results]
         count = len(transactions)
         # Post filter, as some providers don't honour the from
         transactions = [
