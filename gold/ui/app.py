@@ -4,6 +4,7 @@ import itertools
 import string
 
 from textual.app import App, ComposeResult
+from textual.reactive import reactive
 from textual.screen import Screen
 from textual.message import Message
 from textual import events
@@ -15,6 +16,7 @@ from textual.widgets import (
     Static,
     Tree,
 )
+from textual.widgets.tree import TreeNode
 from textual.containers import Vertical
 
 from .accounts import AccountsScreen
@@ -34,10 +36,6 @@ class Account:
     children: dict[str, "Account"]
     id: int | None = None
     total: Position = field(default_factory=Position)
-
-    @property
-    def is_leaf(self):
-        return not (self.children)
 
     def walk(self):
         yield self
@@ -85,21 +83,38 @@ def build_account_tree(tx: db.Transaction):
 
 
 class AccountsTree(Static):
-    def __init__(self, root_account: Account, **kwargs):
+    root_account: reactive[Account | None] = reactive(None)
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.root_account = root_account
 
     def compose(self) -> ComposeResult:
         tree = Tree("root", id="tree")
         tree.show_root = False
         tree.guide_depth = 3
+        yield tree
 
-        def traverse(account: Account, tree_node):
-            if account.is_leaf:
-                tree_node.allow_expand = False
-                return
+    class RebuildTree(Exception):
+        pass
 
-            for name, child_account in account.children.items():
+    def watch_root_account(self, root_account: Account):
+        if root_account is None:
+            return
+
+        def traverse(account: Account, tree_node: TreeNode):
+            a, b = len(account.children), len(tree_node.children)
+            if a > b:  # add nodes
+                for _ in range(a - b):
+                    tree_node.add("", expand=account is root_account)
+                    # expand first level initially
+            elif b < a:  # remove nodes
+                # Tree doesn't support remove
+                raise AccountsTree.RebuildTree()
+
+            for name, child_node in itertools.zip_longest(
+                account.children, tree_node.children
+            ):
+                child_account = account.children[name]
                 values = [
                     utils.format_amount(value, currency)
                     for currency, value in child_account.descendant_total.items()
@@ -108,15 +123,20 @@ class AccountsTree(Static):
                 total = ", ".join(values)
                 # gbp = child_account.descendant_total.get("GBP", Decimal())
                 # total = utils.format_amount(gbp, "GBP")
-                child_node = tree_node.add(f"{name:20s} {total}", child_account)
+                child_node.label = f"{name:20s} {total}"
+                child_node.data = child_account
+                if child_node.is_expanded:
+                    child_node.expand()
+                child_node.allow_expand = bool(child_account.children)
+
                 traverse(child_account, child_node)
 
-        traverse(self.root_account, tree.root)
-        tree.root.expand()
-        for node in tree.root.children:
-            node.expand()
-
-        yield tree
+        tree = self.query_one(Tree)
+        try:
+            traverse(root_account, tree.root)
+        except AccountsTree.RebuildTree:
+            tree.clear()
+            traverse(root_account, tree.root)
 
     def on_key(self, event: events.Key) -> None:
         if event.character and event.character in string.ascii_uppercase:
@@ -153,10 +173,6 @@ def copy_postings(postings: list[models.Posting]):
     ]
 
 
-class DataRefresh(Message):
-    pass
-
-
 class SearchInput(Input):
     def action_scroll_down(self):
         # Focus the postings table
@@ -181,12 +197,10 @@ class MainScreen(Screen):
         self.cfg = cfg
         self.conn = conn
         self._changes_refresh = 0
-        with conn.begin() as tx:
-            self.root_account = build_account_tree(tx)
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield AccountsTree(self.root_account, id="tree")
+        yield AccountsTree(id="tree")
         with Vertical():
             yield SearchInput(id="search", placeholder="Search")
             postings = JournalTable(self.conn, id="postings")
@@ -201,6 +215,7 @@ class MainScreen(Screen):
         yield Footer()
 
     def on_mount(self):
+        self.load_account_tree()
         self.load_data()
 
     def on_tree_node_selected(self, event: Tree.NodeSelected):
@@ -224,13 +239,13 @@ class MainScreen(Screen):
     def _on_screen_resume(self) -> None:
         # check for data changes
         if self.conn.total_changes > self._changes_refresh:
-            # TODO: refresh account tree totals
+            self.load_account_tree()
             self.load_data()
             self._changes_refresh = self.conn.total_changes
         return super()._on_screen_resume()
 
     def current_transaction(self):
-        table = self.query_one("#postings", PostingsTable)
+        table = self.query_one("#postings", JournalTable)
         if table.cursor_row >= len(table.postings):
             return None
         posting = table.postings[table.cursor_row]
@@ -251,6 +266,12 @@ class MainScreen(Screen):
         details.select_posting(posting)
         details.display = True
 
+    def load_account_tree(self):
+        with self.conn.begin() as tx:
+            self.root_account = build_account_tree(tx)
+            tree = self.query_one(AccountsTree)
+            tree.root_account = self.root_account
+
     def load_data(self):
         input_search = self.query_one("#search", Input)
         text_filter = input_search.value if input_search.display else None
@@ -266,6 +287,7 @@ class MainScreen(Screen):
                 q = q.filter(db.in_("account_id", account_ids))
             else:
                 balance = self.root_account.descendant_total
+                account_ids = []
 
             if text_filter:
                 filters = [
@@ -280,9 +302,23 @@ class MainScreen(Screen):
                     pass
                 q = q.filter(db.or_(*filters))
 
-            table = self.query_one("#postings", PostingsTable)
+            postings = list(q)
+
+            if len(account_ids) == 1 and postings and not text_filter:
+                assertions = (
+                    tx.query(models.Assertion)
+                    .filter_by(account_id=account_ids[0])
+                    .filter(db.gt("timestamp", postings[-1].timestamp))
+                    .order_by("timestamp DESC")
+                )
+                assertions = list(assertions)
+            else:
+                assertions = []
+
+            table = self.query_one("#postings", JournalTable)
             table.balance = balance
-            table.postings = list(q)
+            table.assertions = assertions
+            table.postings = postings
 
     def action_search(self) -> None:
         input_search = self.query_one("#search", Input)
@@ -291,7 +327,7 @@ class MainScreen(Screen):
 
     def action_add_transaction(self) -> None:
         screen = TransactionScreen(self.cfg, self.conn)
-        table = self.query_one("#postings", PostingsTable)
+        table = self.query_one("#postings", JournalTable)
         if table.cursor_row < len(table.postings):
             account_id = table.postings[table.cursor_row].account_id
         else:
@@ -321,7 +357,7 @@ class MainScreen(Screen):
             input.display = False
             input.value = ""
             if input.has_focus:
-                self.query_one("#postings", PostingsTable).focus()
+                self.query_one("#postings", JournalTable).focus()
 
 
 class GoldApp(App):

@@ -81,6 +81,21 @@ def make_transaction(row: dict):
     return Transaction(**row)
 
 
+@dataclass
+class Balance:
+    update_timestamp: datetime.datetime
+    currency: str
+    current: Decimal
+
+
+def make_balance(row: dict):
+    return Balance(
+        update_timestamp=utils.parse_timestamp(row["update_timestamp"]),
+        current=Decimal("%.02f" % row["current"]),
+        currency=row["currency"],
+    )
+
+
 class Importer:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
@@ -133,7 +148,6 @@ class Source:
                 # Do NOT fetch pending transactions - they're subject to change which in all likelihood will
                 # create duplicates
 
-                journal = data.Journal.open(self.cfg)
                 transactions.sort(key=lambda t: t.timestamp)
                 for trn in transactions:
                     self.logger.debug(trn)
@@ -168,18 +182,33 @@ class Source:
                     entry = data.AddPostingEntry(posting, cfg["account"], transaction)
                     entries.append(entry)
 
+                if utils.assertion_due(tx, cfg["account"], utils.utcnow()):
+                    # add assertions periodically
+                    balance = self._fetch_balance(account_id, cfg, typ)
+                    assertion = models.Assertion(
+                        id=None,
+                        timestamp=balance.update_timestamp,
+                        account_id=None,
+                        amount=balance.current,
+                        currency=balance.currency,
+                    )
+                    entry = data.AddAssertionEntry(assertion, cfg["account"])
+                    entries.append(entry)
+
         entries = data.dedup_entries(tx, entries)
         print("%d new entries" % len(entries))
         if not entries:
             return utils.ImportStats()
 
+        journal = data.Journal.open(self.cfg)
         created = journal.log(
             tx,
             entries,
             description=f"Truelayer fetch for {self.key}",
             source={"truelayer": self.key},
         )
-        return utils.ImportStats.postings([e.posting for e in entries], created)
+        postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
+        return utils.ImportStats.postings(postings, created)
 
     @property
     def _auth_headers(self) -> dict[str, str]:
@@ -250,159 +279,31 @@ class Source:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
 
-
-#     def _fetch_balances(
-#             self,
-#             account_id: str,
-#             account: dict[str, Any],
-#             typ: str) -> list[dict[str, Any]]:
-#         url = {
-#             'accounts': f'https://api.truelayer.com/data/v1/accounts/{account_id}/balance',
-#             'cards': f'https://api.truelayer.com/data/v1/cards/{account_id}/balance',
-#         }
-#         self.logger.info(
-#             f'Fetching balance for account {account["name"]} ({account_id}).')
-#         r = requests.get(url[typ], headers=self._auth_headers)
-#         if not r.ok:
-#             logging.error('Error fetching balance: %s', r.text)
-#             r.raise_for_status()
-#         balances = r.json().get('results', [])
-#         logging.info(
-#             f'Fetched {len(balances)} balance entries for account '
-#             f'{account["name"]} ({account_id}).')
-#         return balances
-
-
-#     def _fetch_all_transactions(self) -> list[Directive]:
-#         entries: list[Directive] = []
-#         for typ in ACCOUNT_TYPES:
-#             for account_id, account in self.state[typ].items():
-#                 if not account['enabled']:
-#                     continue
-#                 truelayer_txns = self._fetch_transactions(
-#                     account_id, account, typ, False)
-#                 time_txns = [
-#                     (
-#                         dateutil.parser.parse(truelayer_txn['timestamp']),
-#                         self._transform_transaction(
-#                             truelayer_txn, account['beancount_account']))
-#                     for truelayer_txn in truelayer_txns
-#                 ]
-#                 pending_truelayer_txns = self._fetch_transactions(
-#                     account_id, account, typ, True)
-#                 pending_time_txns = [
-#                     (
-#                         dateutil.parser.parse(truelayer_txn['timestamp']),
-#                         self._transform_transaction(
-#                             truelayer_txn, account['beancount_account'], True))
-#                     for truelayer_txn in pending_truelayer_txns
-#                 ]
-#                 entries.extend(txn for _, txn in time_txns)
-#                 entries.extend(txn for _, txn in pending_time_txns)
-
-#                 balances = self._fetch_balances(account_id, account, typ)
-#                 for balance in balances:
-#                     entries.append(self._transform_balance(
-#                         balance, account, time_txns, pending_time_txns))
-#         return entries
-
-#     def _transform_balance(
-#             self,
-#             truelayer_balance: dict[str, Any],
-#             account: dict[str, Any],
-#             time_txns: list[tuple[datetime.datetime, Transaction]],
-#             pending_time_txns: list[tuple[datetime.datetime, Transaction]],
-#     ) -> Balance:
-#         """Transforms TrueLayer Balance to beancount Balance.
-
-#         Balance from TrueLayer can be effective at the middle of a day with
-#         pending transactions ignored, while beancount balance assertions
-#         must be applied at the beginning of a day and pending transactions
-#         are taken into account.
-
-#         It is not always possible to get pending transactions. If that is not
-#         available balance assertions may have to be corrected retrospectively.
-#         """
-
-#         balance_time = dateutil.parser.parse(
-#             truelayer_balance['update_timestamp']).astimezone()
-#         assertion_time = datetime.datetime.combine(
-#             balance_time, datetime.time.min, balance_time.tzinfo)
-
-#         txns_to_remove = [
-#             txn
-#             for t, txn in time_txns
-#             if assertion_time <= t < balance_time
-#         ]
-#         inventory_to_remove = inventory.Inventory()
-#         for txn in txns_to_remove:
-#             for posting in txn.postings:
-#                 inventory_to_remove.add_position(posting)
-#         amount_to_remove = inventory_to_remove.get_currency_units(
-#             truelayer_balance['currency'])
-
-#         txns_to_add = [
-#             txn
-#             for t, txn in pending_time_txns
-#             if t < assertion_time
-#         ]
-#         inventory_to_add = inventory.Inventory()
-#         for txn in txns_to_add:
-#             for posting in txn.postings:
-#                 inventory_to_add.add_position(posting)
-#         amount_to_add = inventory_to_add.get_currency_units(
-#             truelayer_balance['currency'])
-
-#         number = currency_to_decimal(truelayer_balance['current'])
-#         if account['liability']:
-#             number = -number
-#         number += amount_to_add.number
-#         number -= amount_to_remove.number
-#         return Balance(
-#             meta=new_metadata('', 0),
-#             date=assertion_time.date(),
-#             account=account['beancount_account'],
-#             amount=Amount(number, truelayer_balance['currency']),
-#             tolerance=None,
-#             diff_amount=None,
-#         )
-
-#     def _transform_transaction(
-#             self,
-#             truelayer_txn: dict[str, Any],
-#             beancount_account: str,
-#             is_pending: bool = False) -> Transaction:
-#         """Transforms TrueLayer Transaction to beancount Transaction."""
-
-#         number = abs(currency_to_decimal(truelayer_txn['amount']))
-#         if truelayer_txn['transaction_type'] == 'DEBIT':
-#             number = -number
-#         elif truelayer_txn['transaction_type'] == 'CREDIT':
-#             pass
-#         else:
-#             assert False
-
-#         posting = Posting(
-#             account=beancount_account,
-#             units=Amount(number, truelayer_txn['currency']),
-#             cost=None,
-#             price=None,
-#             flag=None,
-#             meta=None,
-#         )
-#         payee = (
-#             truelayer_txn.get('merchant_name', None) or
-#             truelayer_txn['meta'].get('provider_merchant_name', None))
-#         return Transaction(
-#             meta=new_metadata('', 0),
-#             date=dateutil.parser.parse(truelayer_txn['timestamp']).astimezone().date(),
-#             flag='!' if is_pending else '*',
-#             payee=payee,
-#             narration=truelayer_txn['description'],
-#             tags=set(),
-#             links=set(),
-#             postings=[posting],
-#         )
+    def _fetch_balance(
+        self, account_id: str, account: dict[str, Any], typ: str
+    ) -> Balance:
+        url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
+        self.logger.info(
+            f'Fetching balance for account {account["name"]} ' f"({account_id})."
+        )
+        r = requests.get(
+            url,
+            headers=self._auth_headers,
+            params={
+                "from": format_iso_datetime(account["from"]),
+                "to": format_iso_datetime(time.time()),
+            },
+        )
+        if not r.ok:
+            self.logger.error("Error fetching balance: %s", r.text)
+            r.raise_for_status()
+        results = r.json().get("results", [])
+        self.logger.info(
+            f"Fetched {len(results)} balances for account "
+            f'{account["name"]} ({account_id}).'
+        )
+        self.logger.debug("balances:\n%s", pretty_repr(results))
+        return make_balance(results[-1])
 
 
 class _OAuthManager:

@@ -28,28 +28,40 @@ class DuplicateKeyError(Exception):
     pass
 
 
-def eq(a, b):
-    if b is None:
-        return (f"{a} IS ?", [b])
-    return (f"{a} = ?", [b])
+def eq(column: str, value):
+    if value is None:
+        return (f"{column} IS ?", [value])
+    return (f"{column} = ?", [value])
 
 
-def ne(a, b):
-    if b is None:
-        return (f"{a} IS NOT ?", [b])
-    return (f"{a} != ?", [b])
+def ne(column: str, value):
+    if value is None:
+        return (f"{column} IS NOT ?", [value])
+    return (f"{column} != ?", [value])
 
 
-def like(a, b):
-    return (f"{a} LIKE ?", [b])
+def like(column: str, value):
+    return (f"{column} LIKE ?", [value])
+
+
+def gt(column, a):
+    return (f"{column} > ?", [a])
+
+
+def lt(column, a):
+    return (f"{column} < ?", [a])
+
+
+def between(column, a, b):
+    return (f"{column} BETWEEN ? AND ?", [a, b])
 
 
 def placeholders(items):
     return ",".join("?" for _ in items)
 
 
-def in_(a, b):
-    return (f"{a} IN ({placeholders(b)})", b)
+def in_(column: str, values):
+    return (f"{column} IN ({placeholders(values)})", values)
 
 
 def or_(*args):
@@ -80,7 +92,7 @@ class Query(Generic[T]):
     havings: str | None = None
 
     def __str__(self) -> str:
-        return self._query()[0]
+        return repr(self._query())
 
     def _query(self, columns=None) -> tuple[str, list]:
         table = self.cls.__name__.lower() + "s"
@@ -357,7 +369,13 @@ CREATE TABLE IF NOT EXISTS postings (
     cost_currency TEXT NOT NULL,
     source_id INTEGER NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings(key);
+CREATE TABLE IF NOT EXISTS assertions (
+    id INTEGER PRIMARY KEY,
+    timestamp timestamp NOT NULL,
+    account_id INTEGER NOT NULL,
+    amount DECIMALINT NOT NULL,
+    currency TEXT NOT NULL
+);
 
 CREATE VIEW IF NOT EXISTS pa AS
   SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.cost_amount, p.cost_currency, p.transaction_id, a.name as account_name

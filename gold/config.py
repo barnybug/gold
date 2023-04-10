@@ -16,6 +16,7 @@ class Importer:
     debit: Optional[str] = None
     payee: Optional[str] = None
     transaction: Optional[str] = None
+    balance: Optional[str] = None
     dayfirst: bool = False
 
 

@@ -15,11 +15,19 @@ class Account(NamedTuple):
         return re.sub(r"(\w)\w+:", r"\1:", self.name)
 
 
+class Assertion(NamedTuple):
+    id: Optional[int]
+    timestamp: datetime
+    account_id: int | None
+    amount: Decimal
+    currency: str
+
+
 class Posting(NamedTuple):
     id: Optional[int]
     timestamp: datetime
     key: bytes | None
-    account_id: int
+    account_id: int | None
     payee: Optional[str]
     description: Optional[str]
     amount: Decimal

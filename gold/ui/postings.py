@@ -1,3 +1,4 @@
+from typing import Iterable
 from rich.text import Text
 from textual.coordinate import Coordinate
 from textual.widgets import (
@@ -88,7 +89,7 @@ class PostingsTable(DataTable):
             justify="right",
         )
 
-    def posting_row(self, tx: db.Transaction, posting: models.Posting, i: int):
+    def posting_row(self, tx: db.Transaction, posting: models.Posting, i: int) -> list:
         def account_name(posting):
             if posting.account_id is None:
                 return ""
@@ -129,6 +130,7 @@ class BalancingTable(PostingsTable):
 
 class JournalTable(PostingsTable):
     balance = reactive(Position)
+    assertions = reactive(list[models.Assertion])
 
     def setup_columns(self):
         super().setup_columns()
@@ -141,11 +143,25 @@ class JournalTable(PostingsTable):
         for p in postings:
             self.balances.append(balance)
             balance = balance - Position({p.currency: p.amount})
+        self.correct = [0 for i in range(len(postings))]
+        for assertion in self.assertions:
+            # find the first posting this assertion follows timewise
+            i = next(
+                i
+                for i, p in enumerate(self.postings)
+                if p.timestamp < assertion.timestamp
+            )
+            correct = self.balances[i].get(assertion.currency, 0) == assertion.amount
+            self.correct[i] = correct
+
         super().watch_postings(postings)
 
     def posting_row(self, tx: db.Transaction, posting: models.Posting, i: int):
         row = super().posting_row(tx, posting, i)
-        row.append(
-            utils.format_amount(self.balances[i][posting.currency], posting.currency)
+        s = utils.format_amount(self.balances[i][posting.currency], posting.currency)
+        colour = (
+            "green" if self.correct[i] else "red" if self.correct[i] is False else ""
         )
+        cell = Text(s, colour)
+        row.append(cell)
         return row

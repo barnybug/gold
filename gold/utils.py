@@ -1,11 +1,16 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 import hashlib
 from pathlib import Path
 from typing import Optional
 
+from . import db
 from . import models
+
+
+def utcnow():
+    return datetime.utcnow().replace(tzinfo=timezone.utc)
 
 
 def sum_cost_amount(postings: list[models.Posting]):
@@ -145,3 +150,15 @@ class ImportStats:
         if self.records == 0:
             return "0 records"
         return f"{self.created}/{self.records} records ({self.earliest:%Y/%m/%d}-{self.latest:%Y/%m/%d})"
+
+
+def assertion_due(tx: db.Transaction, account_name: str, now: datetime) -> bool:
+    account = tx.query(models.Account).lookup(name=account_name)
+    last_assertion = (
+        tx.query(models.Assertion)
+        .filter_by(account_id=account.id)
+        .order_by("timestamp DESC")
+        .first()
+    )
+    before = now - timedelta(days=30)
+    return last_assertion is None or last_assertion.timestamp < before

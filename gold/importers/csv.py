@@ -1,4 +1,6 @@
 import argparse
+from collections import defaultdict
+from datetime import timezone
 import csv
 import logging
 from pathlib import Path
@@ -33,6 +35,14 @@ class Header:
         return ret
 
 
+class MissingColumn(Exception):
+    pass
+
+
+class AccountNotFound(Exception):
+    pass
+
+
 class Importer:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
@@ -40,6 +50,8 @@ class Importer:
     def process(
         self, tx: db.Transaction, path: Path, args: argparse.Namespace, tx_lookup: str
     ):
+        balances = defaultdict(list)
+        account_check = set()
         keys = set()
         importer_config = config.Importer()
         journal = data.Journal.open(self.cfg)
@@ -69,9 +81,12 @@ class Importer:
             txref_col = header.optional(
                 importer_config.transaction or ["txref", "transaction", "tx"]
             )
+            balance_col = header.optional(
+                importer_config.balance or ["balance", "accountbalance"]
+            )
 
             if debit_col is None and amount_col is None:
-                raise ValueError("Missing debit/credit/amount column")
+                raise MissingColumn("debit/credit/amount")
 
             entries = []
             for row in reader:
@@ -80,7 +95,11 @@ class Importer:
                 elif args.account:
                     account_name = args.account
                 else:
-                    raise ValueError("Missing account")
+                    raise MissingColumn("account")
+                if account_name not in account_check:
+                    if not tx.query(models.Account).first(name=account_name):
+                        raise AccountNotFound(f"Account doesn't exist: {account_name}")
+                    account_check.add(account_name)
                 date = utils.parse_timestamp(row[date_col])
                 payee = row[payee_col] if payee_col is not None else None
                 txref = row[txref_col] if txref_col is not None else None
@@ -89,16 +108,20 @@ class Importer:
                 if currency_col is not None:
                     currency = row[currency_col]
                 else:
-                    currency = "GBP"
+                    currency = self.cfg.default_currency
                 if debit_col is not None and row[debit_col] not in ("", "n/a"):
                     amount, currency = utils.parse_value(row[debit_col], currency)
                     amount = amount.copy_negate()
-                else:
+                elif amount_col is not None:
                     amount, currency = utils.parse_value(row[amount_col], currency)
+                else:
+                    raise MissingColumn("amount")
 
                 if cost_amount_col is not None:
                     if cost_currency_col is not None:
                         cost_currency = row[cost_currency_col]
+                    else:
+                        cost_currency = self.cfg.default_currency
                     cost_amount, cost_currency = utils.parse_value(
                         row[cost_amount_col], cost_currency
                     )
@@ -129,6 +152,33 @@ class Importer:
                 )
                 entries.extend(results)
 
+                if balance_col:
+                    balance, currency = utils.parse_value(row[balance_col], currency)
+                    balances[account_name].append(
+                        (
+                            date.replace(hour=23, minute=59, second=59).astimezone(
+                                timezone.utc
+                            ),
+                            balance,
+                            currency,
+                        )
+                    )
+
+            for account_name, bs in balances.items():
+                bs.sort()
+                timestamp, amount, currency = bs[-1]
+                if not utils.assertion_due(tx, account_name, timestamp):
+                    continue
+                assertion = models.Assertion(
+                    id=None,
+                    timestamp=timestamp,
+                    account_id=None,
+                    amount=amount,
+                    currency=currency,
+                )
+                entry = data.AddAssertionEntry(assertion, account_name)
+                entries.append(entry)
+
             entries = data.dedup_entries(tx, entries)
             if not entries:
                 return utils.ImportStats()
@@ -139,7 +189,10 @@ class Importer:
                 description=f"Import of {path}",
                 source={"csv": str(path)},
             )
-            return utils.ImportStats.postings([e.posting for e in entries], created)
+            postings = [
+                e.posting for e in entries if isinstance(e, data.AddPostingEntry)
+            ]
+            return utils.ImportStats.postings(postings, created)
 
     def _create_entries(
         self,

@@ -153,6 +153,19 @@ class DeletePostingEntry(NamedTuple):
         return tx.delete(posting)
 
 
+class AddAssertionEntry(NamedTuple):
+    assertion: models.Assertion
+    account: str
+
+    def apply(
+        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
+    ):
+        assertion = self.assertion
+        account = tx.query(models.Account).lookup(name=self.account)
+        tx.insert(assertion._replace(account_id=account.id))
+        return 1
+
+
 @dataclass
 class Log:
     entries: list
@@ -160,7 +173,7 @@ class Log:
     source: dict
     timestamp: datetime
 
-    def apply(self, tx: db.Transaction):
+    def apply(self, tx: db.Transaction) -> int:
         # For efficiency, batch postings and bulk insert
         postings = []
         tx_lookup = {}
@@ -191,7 +204,7 @@ class Journal:
         entries: list,
         description: str,
         source: dict,
-    ):
+    ) -> int:
         log = Log(
             entries,
             description=description,
@@ -200,7 +213,7 @@ class Journal:
         )
         return self.write(log, tx)
 
-    def write(self, log: Log, tx: Optional[db.Transaction] = None):
+    def write(self, log: Log, tx: Optional[db.Transaction] = None) -> int:
         rows = None
         # Commit to database, then append to journal
         if tx:
