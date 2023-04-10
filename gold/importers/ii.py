@@ -1,11 +1,26 @@
+import codecs
 from decimal import Decimal
-from .. import config
+from pathlib import Path
+
 from gold.importers import csv
+from .. import config
 from .. import data
 from .. import models
 
 
+class StripBOM(codecs.StreamReader):
+    def decode(self, input: bytes, errors: str = "strict") -> tuple[str, int]:
+        stripped = input.replace(codecs.BOM_UTF8, b"")
+        m = len(input) - len(stripped)
+        s, n = codecs.utf_8_decode(stripped, errors)
+        return s, n + m
+
+
 class Importer(csv.Importer):
+    def _open(self, path: Path):
+        # II exports have a load of junk BOM markers throughout the file, so strip these out when reading.
+        return StripBOM(path.open("rb"))
+
     def _create_entries(
         self,
         header,
@@ -30,6 +45,8 @@ class Importer(csv.Importer):
             # process as default
             if symbol:
                 posting = posting._replace(payee=symbol)
+            if posting.description.startswith("GROSS INTEREST"):
+                posting = posting._replace(payee="ii", description="Gross Interest")
             return super()._create_entries(
                 header, row, posting, account_name, keys, txref
             )

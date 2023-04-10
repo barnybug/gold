@@ -107,7 +107,7 @@ class AccountsScreen(Screen):
 
     def on_edit_account_screen_submitted(self, event: "EditAccountScreen.Submitted"):
         if event.account is None:
-            description = "Add account '{event.name}'"
+            description = f"Add account '{event.name}'"
             entry = data.UpdateAccountEntry(
                 event.name, {"opened": event.opened, "closed": event.closed}
             )

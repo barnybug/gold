@@ -15,6 +15,8 @@ from gold.utils import Position
         ("2023-01-02", datetime(2023, 1, 2)),
         ("20230102", datetime(2023, 1, 2)),
         ("02/01/2023", datetime(2023, 1, 2)),
+        ("2023-01-02T14:15:15.198576Z", datetime(2023, 1, 2, 14, 15, 15)),
+        ("2023-01-02T14:15:15.1985766Z", datetime(2023, 1, 2, 14, 15, 15)),
     ],
 )
 def test_parse_timestamp(text, expected):

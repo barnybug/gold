@@ -46,18 +46,24 @@ class AccountNotFound(Exception):
 class Importer:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
+        self.logger = logging.getLogger("csv")
+
+    def _open(self, path: Path):
+        return path.open()
 
     def process(
         self, tx: db.Transaction, path: Path, args: argparse.Namespace, tx_lookup: str
     ):
+        self.logger.info("Processing: %s", path)
         balances = defaultdict(list)
         account_check = set()
         keys = set()
         importer_config = config.Importer()
         journal = data.Journal.open(self.cfg)
-        with path.open() as f:
+        with self._open(path) as f:
             reader = csv.reader(f)
             header = Header(next(reader))
+            self.logger.debug("header: %s", header.columns)
 
             account_col = header.optional(importer_config.account or ["account"])
             amount_col = header.optional(
@@ -100,6 +106,7 @@ class Importer:
                     if not tx.query(models.Account).first(name=account_name):
                         raise AccountNotFound(f"Account doesn't exist: {account_name}")
                     account_check.add(account_name)
+
                 date = utils.parse_timestamp(row[date_col])
                 payee = row[payee_col] if payee_col is not None else None
                 txref = row[txref_col] if txref_col is not None else None
@@ -163,6 +170,7 @@ class Importer:
                             currency,
                         )
                     )
+            self.logger.debug("raw entries: %d", len(entries))
 
             for account_name, bs in balances.items():
                 bs.sort()
@@ -180,6 +188,7 @@ class Importer:
                 entries.append(entry)
 
             entries = data.dedup_entries(tx, entries)
+            self.logger.debug("new entries: %d", len(entries))
             if not entries:
                 return utils.ImportStats()
 

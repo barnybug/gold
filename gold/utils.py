@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 import hashlib
 from pathlib import Path
+import re
 from typing import Optional
 
 from . import db
@@ -108,6 +109,10 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
             return ret.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
         except ValueError:
             pass
+
+    # fixup
+    if m := re.fullmatch(r"(.+)\.(\d{6})\d+Z$", s):
+        return parse_timestamp(m.expand(r"\1.\2Z"))
 
     raise ValueError("Unparseable timestamp: %r" % s)
 
