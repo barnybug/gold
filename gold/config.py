@@ -1,22 +1,29 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 import tomllib
 
 
 @dataclass
 class Importer:
-    date: Optional[str] = None
-    description: Optional[str] = None
-    account: Optional[str] = None
-    amount: Optional[str] = None
-    currency: Optional[str] = None
-    cost_amount: Optional[str] = None
-    cost_currency: Optional[str] = None
-    debit: Optional[str] = None
-    payee: Optional[str] = None
-    transaction: Optional[str] = None
-    balance: Optional[str] = None
+    module: str
+    source: str
+    account: str | None = None
+    archive: bool = False
+
+
+@dataclass
+class CSV:
+    date: str | None = None
+    description: str | None = None
+    account: str | None = None
+    amount: str | None = None
+    currency: str | None = None
+    cost_amount: str | None = None
+    cost_currency: str | None = None
+    debit: str | None = None
+    payee: str | None = None
+    transaction: str | None = None
+    balance: str | None = None
     dayfirst: bool = False
 
 
@@ -26,15 +33,9 @@ class Balance:
 
 
 @dataclass
-class Extract:
-    plugins: list[str]
-
-
-@dataclass
 class Truelayer:
     client_id: str
     client_secret: str
-    banks: list[str]
 
 
 @dataclass
@@ -45,12 +46,11 @@ class Config:
     data: Path = "data"
     default_currency: str = "GBP"
     balance: Balance = None
-    extract: Extract = None
 
     def __post_init__(self):
         self.balance = Balance(**self.balance) if self.balance else Balance([])
-        self.extract = Extract(**self.extract) if self.extract else Extract([])
         self.data = Path(self.data).expanduser()
+        self.documents = Path(self.documents).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
         self.truelayer = Truelayer(**self.truelayer) if self.truelayer else None
 

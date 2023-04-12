@@ -4,6 +4,7 @@ from datetime import timezone
 import csv
 import logging
 from pathlib import Path
+import shutil
 
 from rich import print
 
@@ -52,44 +53,35 @@ class Importer:
         return path.open()
 
     def process(
-        self, tx: db.Transaction, path: Path, args: argparse.Namespace, tx_lookup: str
+        self, tx: db.Transaction, path: Path, icfg: config.Importer, tx_lookup: dict
     ):
-        self.logger.info("Processing: %s", path)
         balances = defaultdict(list)
         account_check = set()
         keys = set()
-        importer_config = config.Importer()
         journal = data.Journal.open(self.cfg)
         with self._open(path) as f:
             reader = csv.reader(f)
             header = Header(next(reader))
             self.logger.debug("header: %s", header.columns)
 
-            account_col = header.optional(importer_config.account or ["account"])
+            ccfg = config.CSV()
+            account_col = header.optional(ccfg.account or ["account"])
             amount_col = header.optional(
-                importer_config.amount or ["amount", "number", "value", "credit"]
+                ccfg.amount or ["amount", "number", "value", "credit"]
             )
-            currency_col = header.optional(importer_config.currency or ["currency"])
-            cost_amount_col = header.optional(
-                importer_config.cost_amount or ["cost_number"]
-            )
-            cost_currency_col = header.optional(
-                importer_config.cost_currency or ["cost_currency"]
-            )
-            date_col = header.required(
-                importer_config.date or ["date", "transactiondate"]
-            )
-            debit_col = header.optional(importer_config.debit or ["debit"])
+            currency_col = header.optional(ccfg.currency or ["currency"])
+            cost_amount_col = header.optional(ccfg.cost_amount or ["cost_number"])
+            cost_currency_col = header.optional(ccfg.cost_currency or ["cost_currency"])
+            date_col = header.required(ccfg.date or ["date", "transactiondate"])
+            debit_col = header.optional(ccfg.debit or ["debit"])
             description_col = header.required(
-                importer_config.description or ["description", "details"],
+                ccfg.description or ["description", "details"],
             )
-            payee_col = header.optional(importer_config.payee or ["payee"])
+            payee_col = header.optional(ccfg.payee or ["payee"])
             txref_col = header.optional(
-                importer_config.transaction or ["txref", "transaction", "tx"]
+                ccfg.transaction or ["txref", "transaction", "tx"]
             )
-            balance_col = header.optional(
-                importer_config.balance or ["balance", "accountbalance"]
-            )
+            balance_col = header.optional(ccfg.balance or ["balance", "accountbalance"])
 
             if debit_col is None and amount_col is None:
                 raise MissingColumn("debit/credit/amount")
@@ -98,8 +90,8 @@ class Importer:
             for row in reader:
                 if account_col is not None:
                     account_name = row[account_col]
-                elif args.account:
-                    account_name = args.account
+                elif icfg.account:
+                    account_name = icfg.account
                 else:
                     raise MissingColumn("account")
                 if account_name not in account_check:
@@ -187,8 +179,28 @@ class Importer:
                 entry = data.AddAssertionEntry(assertion, account_name)
                 entries.append(entry)
 
+            original_entries = entries
+            total = len(entries)
             entries = data.dedup_entries(tx, entries)
-            self.logger.debug("new entries: %d", len(entries))
+            self.logger.info(f"{len(entries)} new/{total} entries")
+
+            if icfg.archive and icfg.account:
+                postings = [
+                    e.posting
+                    for e in original_entries
+                    if isinstance(e, data.AddPostingEntry)
+                ]
+                earliest = min(p.timestamp for p in postings)
+                latest = max(p.timestamp for p in postings)
+                archive_path = (
+                    self.cfg.documents
+                    / icfg.account.replace(":", "/")
+                    / f"{earliest:%Y-%m-%d}⁠–{latest:%Y-%m-%d}.csv"
+                )
+                archive_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(path, archive_path)
+                self.logger.info("Archived %s->%s", path, archive_path)
+
             if not entries:
                 return utils.ImportStats()
 
@@ -214,16 +226,15 @@ class Importer:
     ):
         return [data.AddPostingEntry(posting, account_name, txref)]
 
-    def run(self, conn: db.Connection, args: argparse.Namespace):
+    def run(self, conn: db.Connection, cfg: config.Importer):
         total_stats = utils.ImportStats()
         tx_lookup = {}
 
-        files = args.source
-        for path in files:
-            # TODO recurse directories
-            print(f"Importing '{path}'... ")
+        source = Path(cfg.source).expanduser()
+        for path in source.parent.glob(source.name):
+            self.logger.info(f"Importing '%s'", path)
             with conn.begin() as tx:
-                stats = self.process(tx, Path(path), args, tx_lookup)
+                stats = self.process(tx, path, cfg, tx_lookup)
             total_stats += stats
         return total_stats
 

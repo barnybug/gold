@@ -25,9 +25,9 @@ class Plugin:
         self.model_path = cfg.data / "classifier.pickle"
         self.model = None
 
-    def _features(self, posting):
+    def _features(self, posting: models.Posting):
         text = " ".join([posting.payee or "", posting.description or ""])
-        row = [text, float(posting.amount)]
+        row = [text, posting.amount.is_signed()]
         return row
 
     def load_or_train(self, tx):
@@ -59,11 +59,13 @@ class Plugin:
         for postings in transaction(query):
             if len(postings) != 2:
                 continue
-            postings.sort(key=lambda p: p.amount)
-            row = self._features(postings[0])
-            rows.append(row)
-            accounts = " ".join(str(p.account_id) for p in postings[1:])
-            y.append(accounts)
+            for n in range(0, len(postings)):
+                row = self._features(postings[n])
+                rows.append(row)
+                accounts = " ".join(
+                    str(p.account_id) for i, p in enumerate(postings) if i != n
+                )
+                y.append(accounts)
 
         if len(rows) < 2:
             print("insufficient training data")

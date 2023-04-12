@@ -30,6 +30,30 @@ def test_monzo():
     assert t.amount == Decimal("-100")
 
 
+def test_monzo2():
+    row = {
+        "timestamp": "2023-04-11T02:01:23.962Z",
+        "description": "South Exampletonshire District Council",
+        "transaction_type": "DEBIT",
+        "transaction_category": "DIRECT_DEBIT",
+        "transaction_classification": [],
+        "amount": -150.00,
+        "currency": "GBP",
+        "transaction_id": "d5899750b578f30ac29e753f1b9481d7",
+        "provider_transaction_id": "tx_0000AUWmcf3atGRBYlJVXl",
+        "normalised_provider_transaction_id": "txn-c4276231c435a7145",
+        "meta": {
+            "provider_category": "bacs",
+            "transaction_type": "Debit",
+            "provider_id": "tx_0000AUWmcf3atGRBYlJVXl",
+            "counter_party_preferred_name": "South Exampletonsh",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == "re District Council"
+    assert t.payee == "South Exampletonsh"
+
+
 def test_firstdirect():
     row = {
         "timestamp": "2023-03-24T00:00:00Z",

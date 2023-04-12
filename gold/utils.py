@@ -106,7 +106,9 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
             ret = datetime.strptime(s, format)
             if not normalize:
                 return ret
-            return ret.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
+            if ret.tzinfo is not None:
+                ret = ret.astimezone(timezone.utc)
+            return ret.replace(tzinfo=None, microsecond=0)
         except ValueError:
             pass
 

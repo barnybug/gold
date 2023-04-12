@@ -82,16 +82,14 @@ class Importer:
         self.logger = logging.getLogger("email")
         self.cfg = cfg
 
-    def run(self, conn: db.Connection, args: argparse.Namespace):
+    def run(self, conn: db.Connection, cfg: config.Importer):
         total_stats = utils.ImportStats()
 
-        files = args.source
-        for path in files:
-            print(f"Importing '{path}'... ")
-            with conn.begin() as tx:
-                stats = self.process(tx, Path(path))
-            total_stats += stats
-
+        path = Path(cfg.source).expanduser()
+        self.logger.info(f"Importing '{path}'...")
+        with conn.begin() as tx:
+            stats = self.process(tx, Path(path))
+        total_stats = stats
         return total_stats
 
     def process(self, tx: db.Transaction, path: Path):
@@ -102,6 +100,7 @@ class Importer:
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
                 subject = email.header.decode_header(subject)[0][0].decode("utf-8")
+            self.logger.debug("Processing email: %s", subject)
 
             def text():
                 text_parts = [
@@ -134,17 +133,17 @@ class Importer:
                 date = dateutil.parser.parse(message["Date"])
                 if "Amazon" in subject:
                     order = parse_amazon_text(text(), subject, date)
-                    self.logger.info(
+                    self.logger.debug(
                         "Successfully parsed Amazon order: %s", order.order_id
                     )
                 elif "screwfix" in message["From"]:
                     order = parse_screwfix_text(text(), date)
-                    self.logger.info(
+                    self.logger.debug(
                         "Successfully parsed Screwfix order: %s", order.order_id
                     )
                 elif "eBay" in message["From"]:
                     order = parse_ebay_text(html(), date)
-                    self.logger.info(
+                    self.logger.debug(
                         "Successfully parsed eBay order: %s", order.order_id
                     )
                 else:

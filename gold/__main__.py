@@ -25,7 +25,7 @@ class Commands:
 
         mod = __import__("gold.importers.%s" % args.format, fromlist=["gold.importers"])
         importer = mod.create(self.cfg)
-        stats = importer.run(conn, args)
+        stats = importer.run(conn, sources=args.source)
         print(str(stats))
 
     def journal(self, args):

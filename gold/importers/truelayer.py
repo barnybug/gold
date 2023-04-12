@@ -1,4 +1,4 @@
-import argparse
+import asyncio
 import datetime
 from dataclasses import dataclass
 from decimal import Decimal
@@ -9,11 +9,11 @@ import time
 import re
 import secrets
 import sys
-from typing import Any, Optional
+from typing import Any
 import urllib.parse
 import webbrowser
 
-import requests
+import httpx
 from rich.pretty import pretty_repr
 
 from .. import config
@@ -39,11 +39,11 @@ class Transaction:
     transaction_id: str
     meta: dict
     payee: str | None = None
-    provider_transaction_id: Optional[str] = None
-    normalised_provider_transaction_id: Optional[str] = None
-    merchant_name: Optional[str] = None
-    running_balance: Optional[Decimal] = None
-    running_currency: Optional[str] = None
+    provider_transaction_id: str | None = None
+    normalised_provider_transaction_id: str | None = None
+    merchant_name: str | None = None
+    running_balance: Decimal | None = None
+    running_currency: str | None = None
 
 
 def make_transaction(row: dict):
@@ -100,14 +100,18 @@ class Importer:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
 
-    def run(self, conn: db.Connection, args: argparse.Namespace):
+    async def run(self, conn: db.Connection, cfg: config.Importer):
         stats = utils.ImportStats()
-        sources = args.source if args.source else self.cfg.truelayer.banks
-        for key in sources:
-            source = Source(self.cfg, key)
-            with conn.begin() as tx:
-                stats += source.process(tx)
+        sources = cfg.source.split(",")
+        tasks = [self._fetch_source(conn, key) for key in sources]
+        for stat in await asyncio.gather(*tasks):
+            stats += stat
         return stats
+
+    async def _fetch_source(self, conn: db.Connection, key: str):
+        source = Source(self.cfg, key)
+        with conn.begin() as tx:
+            return await source.process(tx)
 
 
 class Source:
@@ -130,12 +134,12 @@ class Source:
         with self.state_path.open("w") as f:
             json.dump(self.state, f, indent=2, sort_keys=True)
 
-    def process(self, tx: db.Transaction):
-        self.oauth_manager.get_access_token()
+    async def process(self, tx: db.Transaction):
+        await self.oauth_manager.get_access_token()
         self._save_state()
 
         if not ("accounts" in self.state or "cards" in self.state):
-            self._update_accounts()
+            await self._update_accounts()
 
         entries = []
         for typ in ("accounts", "cards"):
@@ -143,8 +147,10 @@ class Source:
                 continue
 
             for account_id, cfg in self.state[typ].items():
-                print(f"Fetching {cfg['account']} \"{cfg['name']}\"")
-                transactions = self._fetch_transactions(account_id, cfg, typ, False)
+                self.logger.info(f"Fetching {cfg['account']} \"{cfg['name']}\"")
+                transactions = await self._fetch_transactions(
+                    account_id, cfg, typ, False
+                )
                 # Do NOT fetch pending transactions - they're subject to change which in all likelihood will
                 # create duplicates
 
@@ -184,7 +190,7 @@ class Source:
 
                 if utils.assertion_due(tx, cfg["account"], utils.utcnow()):
                     # add assertions periodically
-                    balance = self._fetch_balance(account_id, cfg, typ)
+                    balance = await self._fetch_balance(account_id, cfg, typ)
                     assertion = models.Assertion(
                         id=None,
                         timestamp=balance.update_timestamp,
@@ -195,8 +201,9 @@ class Source:
                     entry = data.AddAssertionEntry(assertion, cfg["account"])
                     entries.append(entry)
 
+        total = len(entries)
         entries = data.dedup_entries(tx, entries)
-        print("%d new entries" % len(entries))
+        self.logger.info(f"{len(entries)} new/{total} entries")
         if not entries:
             return utils.ImportStats()
 
@@ -210,15 +217,16 @@ class Source:
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         return utils.ImportStats.postings(postings, created)
 
-    @property
-    def _auth_headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.oauth_manager.access_token}"}
+    async def _auth_headers(self) -> dict[str, str]:
+        token = await self.oauth_manager.get_access_token()
+        return {"Authorization": f"Bearer {token}"}
 
-    def _update_accounts(self) -> None:
+    async def _update_accounts(self) -> None:
         for typ in ("accounts", "cards"):
             url = f"https://api.truelayer.com/data/v1/{typ}"
-            r = requests.get(url, headers=self._auth_headers)
-            if not r.ok:
+            async with httpx.AsyncClient() as client:
+                r = await client.get(url, headers=await self._auth_headers())
+            if r.status_code != httpx.codes.OK:
                 logging.warning("Could not fetch %s: %s", typ, r.text)
                 continue
 
@@ -231,6 +239,7 @@ class Source:
                     "liability", typ == "cards" and account["card_type"] == "CREDIT"
                 )
                 config_account.setdefault("enabled", True)
+                # TODO: UI prompt
                 if "account" not in config_account:
                     config_account["account"] = input(
                         f"Account for '{account['display_name']}': "
@@ -239,7 +248,7 @@ class Source:
 
         self._save_state()
 
-    def _fetch_transactions(
+    async def _fetch_transactions(
         self, account_id: str, account: dict[str, Any], typ: str, is_pending: bool
     ) -> list[Transaction]:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/transactions"
@@ -250,16 +259,17 @@ class Source:
             f'Fetching {log_transaction} for account {account["name"]} '
             f"({account_id})."
         )
-        r = requests.get(
-            url,
-            headers=self._auth_headers,
-            params={
-                "from": format_iso_datetime(account["from"]),
-                "to": format_iso_datetime(time.time()),
-            },
-        )
-        if not r.ok:
-            self.logger.error("Error fetching transactions: %s", r.text)
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                url,
+                headers=await self._auth_headers(),
+                params={
+                    "from": format_iso_datetime(account["from"]),
+                    "to": format_iso_datetime(time.time()),
+                },
+            )
+        if r.status_code != httpx.codes.OK:
+            logging.error("Error fetching transactions: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
         self.logger.info(
@@ -279,22 +289,23 @@ class Source:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
 
-    def _fetch_balance(
+    async def _fetch_balance(
         self, account_id: str, account: dict[str, Any], typ: str
     ) -> Balance:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
         self.logger.info(
             f'Fetching balance for account {account["name"]} ' f"({account_id})."
         )
-        r = requests.get(
-            url,
-            headers=self._auth_headers,
-            params={
-                "from": format_iso_datetime(account["from"]),
-                "to": format_iso_datetime(time.time()),
-            },
-        )
-        if not r.ok:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                url,
+                headers=await self._auth_headers(),
+                params={
+                    "from": format_iso_datetime(account["from"]),
+                    "to": format_iso_datetime(time.time()),
+                },
+            )
+        if r.status_code != httpx.codes.OK:
             self.logger.error("Error fetching balance: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
@@ -315,25 +326,18 @@ class _OAuthManager:
         self.cfg = cfg
         self.state = state
 
-    @property
-    def access_token(self) -> str:
-        return self.get_access_token()
-
-    def get_access_token(self) -> str:
-        access_token = self._get_valid_access_token()
-        if access_token:
+    async def get_access_token(self) -> str:
+        if access_token := self._get_valid_access_token():
             return access_token
-        self._refresh_access_token()
-        access_token = self._get_valid_access_token()
-        if access_token:
+        await self._refresh_access_token()
+        if access_token := self._get_valid_access_token():
             return access_token
-        self._request_access_token()
-        access_token = self._get_valid_access_token()
-        if access_token:
+        await self._request_access_token()
+        if access_token := self._get_valid_access_token():
             return access_token
         raise RuntimeError("Unable to get a valid access token.")
 
-    def _get_valid_access_token(self) -> Optional[str]:
+    def _get_valid_access_token(self) -> str | None:
         """Get access token from config file."""
 
         access_token = self.state.get("access_token")
@@ -343,7 +347,7 @@ class _OAuthManager:
             return access_token
         return None
 
-    def _refresh_access_token(self) -> None:
+    async def _refresh_access_token(self) -> None:
         """Refresh access token with refresh token."""
 
         logging.info("Attempt to refresh access token.")
@@ -351,18 +355,18 @@ class _OAuthManager:
         if not refresh_token:
             logging.info("Failed to refresh access token: refresh token not available.")
             return
-        self._grant_access_token(refresh_token=refresh_token)
+        await self._grant_access_token(refresh_token=refresh_token)
 
-    def _request_access_token(self) -> None:
+    async def _request_access_token(self) -> None:
         """Get access token with regular OAuth flow."""
 
         logging.info("Attempt to request access token with regular OAuth flow.")
-        code = self._request_code()
-        self._grant_access_token(code=code)
+        code = await asyncio.to_thread(self._request_code)
+        await self._grant_access_token(code=code)
         logging.info("Successfully requested access token.")
 
-    def _grant_access_token(
-        self, code: Optional[str] = None, refresh_token: Optional[str] = None
+    async def _grant_access_token(
+        self, code: str | None = None, refresh_token: str | None = None
     ) -> None:
         """Grant access token with code or refresh_token."""
 
@@ -380,8 +384,10 @@ class _OAuthManager:
             req["refresh_token"] = refresh_token
         else:
             assert False
-        r = requests.post("https://auth.truelayer.com/connect/token", req)
-        if r.status_code != 200:
+
+        async with httpx.AsyncClient() as client:
+            r = await client.post("https://auth.truelayer.com/connect/token", data=req)
+        if r.status_code != httpx.codes.OK:
             logging.warning(
                 f"Failed to grant access token: server returns " f"{r.status_code}"
             )
@@ -402,7 +408,7 @@ class _OAuthManager:
         class HttpHandler(http.server.BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 logging.info("OAuth response received.")
-                length = int(self.headers.get("Content-Length"))
+                length = int(self.headers["Content-Length"])
                 body = self.rfile.read(length).decode("utf-8")
                 data = dict(urllib.parse.parse_qsl(body))
                 received_state = data.get("state")
@@ -432,6 +438,7 @@ class _OAuthManager:
         auth_link = self._build_auth_link(state)
         webbrowser.open_new(auth_link)
 
+        # TODO: dialog
         print(
             f"Please navigate to the following URL to complete the "
             f"authorization process:\n\n"

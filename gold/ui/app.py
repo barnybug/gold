@@ -1,12 +1,14 @@
+from argparse import ArgumentParser
 from dataclasses import dataclass, field
 from decimal import Decimal
 import itertools
+import logging
 import string
 
 from textual.app import App, ComposeResult
+from textual.logging import TextualHandler
 from textual.reactive import reactive
 from textual.screen import Screen
-from textual.message import Message
 from textual import events
 from textual.widgets import (
     DataTable,
@@ -24,6 +26,7 @@ from .balance import BalanceScreen, TransactionScreen, empty_posting
 from .postings import JournalTable, PostingsTable
 from .. import config
 from .. import db
+from .. import importers
 from .. import models
 from .. import utils
 from . import dialog
@@ -360,6 +363,13 @@ class MainScreen(Screen):
                 self.query_one("#postings", JournalTable).focus()
 
 
+def configure_logging():
+    logging.basicConfig(
+        level=logging.DEBUG,
+        handlers=[TextualHandler()],
+    )
+
+
 class GoldApp(App):
     """A Textual app to manage stopwatches."""
 
@@ -378,7 +388,14 @@ class GoldApp(App):
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
+        self.run_worker(self.imports(), name="imports")
         return super().compose()
+
+    async def imports(self):
+        # TODO: scheduling
+        self.sub_title = "Checking imports"
+        stats = await importers.check_all(self.conn, self.cfg)
+        self.sub_title = str(stats)
 
     def action_quit(self) -> None:
         if isinstance(self.screen, MainScreen):
@@ -390,3 +407,6 @@ class GoldApp(App):
 
     def on_dialog_confirm(self):
         self.exit()
+
+
+configure_logging()
