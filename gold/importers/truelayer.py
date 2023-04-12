@@ -74,7 +74,12 @@ def make_transaction(row: dict):
         # Remove redundant description
         description = ""
     if payee and description.lower().startswith(payee.lower()):
-        description = description[len(payee) :].strip()
+        if len(payee) == 18 and description[18] != " ":
+            # truncated payee
+            payee = description
+            description = ""
+        elif description[len(payee)] == " ":
+            description = description[len(payee) :].strip()
     row["payee"] = payee
     row["description"] = description
 
@@ -101,17 +106,12 @@ class Importer:
         self.cfg = cfg
 
     async def run(self, conn: db.Connection, cfg: config.Importer):
-        stats = utils.ImportStats()
-        sources = cfg.source.split(",")
-        tasks = [self._fetch_source(conn, key) for key in sources]
-        for stat in await asyncio.gather(*tasks):
-            stats += stat
-        return stats
-
-    async def _fetch_source(self, conn: db.Connection, key: str):
-        source = Source(self.cfg, key)
+        source = Source(self.cfg, cfg.source)
         with conn.begin() as tx:
             return await source.process(tx)
+
+
+DEFAULT_TIMEOUT_CONFIG = httpx.Timeout(timeout=15.0)
 
 
 class Source:
@@ -224,7 +224,7 @@ class Source:
     async def _update_accounts(self) -> None:
         for typ in ("accounts", "cards"):
             url = f"https://api.truelayer.com/data/v1/{typ}"
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
                 r = await client.get(url, headers=await self._auth_headers())
             if r.status_code != httpx.codes.OK:
                 logging.warning("Could not fetch %s: %s", typ, r.text)
@@ -254,12 +254,7 @@ class Source:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/transactions"
         if is_pending:
             url += "/pending"
-        log_transaction = "pending transactions" if is_pending else "transactions"
-        self.logger.info(
-            f'Fetching {log_transaction} for account {account["name"]} '
-            f"({account_id})."
-        )
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.get(
                 url,
                 headers=await self._auth_headers(),
@@ -273,7 +268,7 @@ class Source:
             r.raise_for_status()
         results = r.json().get("results", [])
         self.logger.info(
-            f"Fetched {len(results)} {log_transaction} for account "
+            f"Fetched {len(results)} transactions for account "
             f'{account["name"]} ({account_id}).'
         )
         self.logger.debug("results:\n%s", pretty_repr(results))
@@ -296,7 +291,7 @@ class Source:
         self.logger.info(
             f'Fetching balance for account {account["name"]} ' f"({account_id})."
         )
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.get(
                 url,
                 headers=await self._auth_headers(),
@@ -385,7 +380,7 @@ class _OAuthManager:
         else:
             assert False
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.post("https://auth.truelayer.com/connect/token", data=req)
         if r.status_code != httpx.codes.OK:
             logging.warning(

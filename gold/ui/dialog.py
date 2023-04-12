@@ -12,7 +12,9 @@ class Dialog(ModalScreen):
     ]
 
     class Confirm(Message):
-        pass
+        def __init__(self, dialog: "Dialog"):
+            super().__init__()
+            self.dialog = dialog
 
     def __init__(self, question: str, **kwargs):
         self.question = question
@@ -32,4 +34,4 @@ class Dialog(ModalScreen):
 
     def action_confirm(self):
         self.app.pop_screen()
-        self.app.screen.post_message(self.Confirm())
+        self.app.screen.post_message(self.Confirm(dialog=self))

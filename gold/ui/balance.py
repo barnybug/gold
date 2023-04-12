@@ -308,7 +308,7 @@ def apply_postings_changes(
         action
         + " "
         + ", ".join(f"{p.description!r} {p.currency} {p.amount}" for p in new[:3])
-        + ("..." if len(new) > 3 else "")
+        + ("…" if len(new) > 3 else "")
     )
     journal.log(
         tx,

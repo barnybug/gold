@@ -1,4 +1,5 @@
 import inspect
+import logging
 
 from gold import config
 from gold import db
@@ -11,5 +12,8 @@ async def check_all(conn: db.Connection, cfg: config.Config):
         mod = __import__("gold.importers.%s" % icfg.module, fromlist=["gold.importers"])
         importer = mod.create(cfg)
         result = importer.run(conn, icfg)
-        total_stats += await result if inspect.isawaitable(result) else result
+        try:
+            total_stats += await result if inspect.isawaitable(result) else result
+        except Exception:
+            logging.exception("%s imported failed", icfg.module)
     return total_stats

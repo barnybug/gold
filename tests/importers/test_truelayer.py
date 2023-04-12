@@ -50,8 +50,8 @@ def test_monzo2():
         },
     }
     t = make_transaction(row)
-    assert t.description == "re District Council"
-    assert t.payee == "South Exampletonsh"
+    assert t.description == ""
+    assert t.payee == "South Exampletonshire District Council"
 
 
 def test_firstdirect():
@@ -174,3 +174,25 @@ def test_amex3():
     t = make_transaction(row)
     assert t.description == "EXAMPLETON 123456 EXAMPLETON"
     assert t.payee == "Aldi"
+
+
+def test_amex4():
+    row = {
+        "timestamp": "2023-04-10T00:00:00Z",
+        "description": "AMAZON.CO.UK*CN3SU3JD5 AMAZON.CO.UK",
+        "transaction_type": "DEBIT",
+        "transaction_category": "DEBIT",
+        "transaction_classification": ["Shopping"],
+        "merchant_name": "Amazon",
+        "amount": 2.0,
+        "currency": "GBP",
+        "transaction_id": "1ddc273eb5b2791b5a60307b1075184d",
+        "meta": {
+            "provider_merchant_name": "AMAZON CO UK RETAIL",
+            "transaction_type": "DEBIT",
+            "provider_reference": "AT231010066000010286411",
+        },
+    }
+    t = make_transaction(row)
+    assert t.description == "AMAZON.CO.UK*CN3SU3JD5 AMAZON.CO.UK"
+    assert t.payee == "Amazon"

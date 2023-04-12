@@ -1,4 +1,3 @@
-from argparse import ArgumentParser
 from dataclasses import dataclass, field
 from decimal import Decimal
 import itertools
@@ -25,6 +24,7 @@ from .accounts import AccountsScreen
 from .balance import BalanceScreen, TransactionScreen, empty_posting
 from .postings import JournalTable, PostingsTable
 from .. import config
+from .. import data
 from .. import db
 from .. import importers
 from .. import models
@@ -189,6 +189,7 @@ class MainScreen(Screen):
         ("a", "add_transaction", "Add transaction"),
         ("b", "push_screen('balance')", "Balance screen"),
         ("c", "copy_transaction", "Copy transaction"),
+        ("d", "delete_transaction", "Delete transaction"),
         ("e", "edit_transaction", "Edit transaction"),
         ("m", "push_screen('accounts')", "Accounts screen"),
         ("/", "search", "Search"),
@@ -344,6 +345,38 @@ class MainScreen(Screen):
             screen.postings = copy_postings(ret[0])
             self.app.push_screen(screen)
 
+    def action_delete_transaction(self) -> None:
+        self.app.push_screen(
+            dialog.Dialog(
+                "Are you sure you want to delete this transaction?",
+                id="delete_transaction",
+            )
+        )
+
+    def on_dialog_confirm(self, event: dialog.Dialog.Confirm):
+        if event.dialog.id == "delete_transaction":
+            if ret := self.current_transaction():
+                postings, _ = ret
+                entries = [data.DeletePostingEntry(posting.key) for posting in postings]
+                description = (
+                    "Delete "
+                    + ", ".join(
+                        f"{p.description!r} {p.currency} {p.amount}"
+                        for p in postings[:3]
+                    )
+                    + ("…" if len(postings) > 3 else "")
+                )
+                journal = data.Journal.open(self.cfg)
+                with self.conn.begin() as tx:
+                    journal.log(
+                        tx,
+                        entries,
+                        description=description,
+                        source={"manual": "deletion"},
+                    )
+                self.load_account_tree()
+                self.load_data()
+
     def action_edit_transaction(self) -> None:
         if ret := self.current_transaction():
             screen = TransactionScreen(self.cfg, self.conn)
@@ -365,7 +398,7 @@ class MainScreen(Screen):
 
 def configure_logging():
     logging.basicConfig(
-        level=logging.DEBUG,
+        level=logging.INFO,
         handlers=[TextualHandler()],
     )
 
@@ -403,10 +436,11 @@ class GoldApp(App):
             self.exit()
         else:
             # Prompt to confirm if quitting from one of the other screens
-            self.push_screen(dialog.Dialog("Are you sure you want to quit?"))
+            self.push_screen(dialog.Dialog("Are you sure you want to quit?", id="quit"))
 
-    def on_dialog_confirm(self):
-        self.exit()
+    def on_dialog_confirm(self, event: dialog.Dialog.Confirm):
+        if event.dialog.id == "quit":
+            self.exit()
 
 
 configure_logging()
