@@ -25,7 +25,7 @@ def test_monzo():
     }
     t = make_transaction(row)
     assert t.timestamp == datetime(2023, 4, 7, 8, 37, 8)
-    assert t.description == ""
+    assert t.description == "Bob Dole"
     assert t.payee == "Bob Dole"
     assert t.amount == Decimal("-100")
 
@@ -50,8 +50,8 @@ def test_monzo2():
         },
     }
     t = make_transaction(row)
-    assert t.description == ""
-    assert t.payee == "South Exampletonshire District Council"
+    assert t.description == "South Exampletonshire District Council"
+    assert t.payee == "South Exampletonsh"
 
 
 def test_firstdirect():
@@ -76,7 +76,7 @@ def test_firstdirect():
         },
     }
     t = make_transaction(row)
-    assert t.description == ""
+    assert t.description == "EXAMPLETON"
     assert t.payee == "College of Exampleton"
     assert t.amount == Decimal("-2.40")
     assert t.running_balance == Decimal("123.45")
@@ -127,7 +127,7 @@ def test_amex():
         },
     }
     t = make_transaction(row)
-    assert t.description == "COMMERCIAL ROAD LONDON"
+    assert t.description == "CO-OP COMMERCIAL ROAD LONDON"
     assert t.payee == "Co-op"
     assert t.amount == Decimal("-2.40")
 
@@ -150,7 +150,7 @@ def test_amex2():
         },
     }
     t = make_transaction(row)
-    assert t.description == "EXAMPLETON"
+    assert t.description == "SAINSBURY'S EXAMPLETON"
     assert t.payee == "Sainsbury's"
 
 
@@ -172,7 +172,7 @@ def test_amex3():
         },
     }
     t = make_transaction(row)
-    assert t.description == "EXAMPLETON 123456 EXAMPLETON"
+    assert t.description == "ALDI EXAMPLETON 123456 EXAMPLETON"
     assert t.payee == "Aldi"
 
 

@@ -32,7 +32,14 @@ class Commands:
         journal = data.Journal.open(self.cfg)
         match args.journal:
             case "drop":
-                ids = set(args.id)
+
+                def expand(s: str):
+                    if "-" in s:
+                        a, b = map(int, s.split("-"))
+                        return range(a, b + 1)
+                    return [int(s)]
+
+                ids = set(id for s in args.id for id in expand(s))
                 rebuild(self.cfg, journal, drop=ids)
 
             case "rebuild":
@@ -77,7 +84,7 @@ class Commands:
         journal_subparsers.add_parser("list")
         journal_subparsers.add_parser("rebuild")
         journal_drop_parser = journal_subparsers.add_parser("drop")
-        journal_drop_parser.add_argument("id", nargs="+", type=int)
+        journal_drop_parser.add_argument("id", nargs="+")
 
         ui_parser = subparsers.add_parser("ui")
         ui_parser.set_defaults(func=self.ui)

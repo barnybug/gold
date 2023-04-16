@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import tomllib
 
@@ -32,6 +32,10 @@ class Balance:
     plugins: list[str]
 
 
+class Rule(dict):
+    pass
+
+
 @dataclass
 class Truelayer:
     client_id: str
@@ -46,6 +50,7 @@ class Config:
     data: Path = "data"
     default_currency: str = "GBP"
     balance: Balance = None
+    rules: dict[str, dict] = field(default_factory=dict)
 
     def __post_init__(self):
         self.balance = Balance(**self.balance) if self.balance else Balance([])

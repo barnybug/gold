@@ -70,16 +70,6 @@ def make_transaction(row: dict):
     elif "provider_merchant_name" in meta:
         payee = meta["provider_merchant_name"]
 
-    if payee and payee.lower().endswith(description.lower()):
-        # Remove redundant description
-        description = ""
-    if payee and description.lower().startswith(payee.lower()):
-        if len(payee) == 18 and description[18] != " ":
-            # truncated payee
-            payee = description
-            description = ""
-        elif description[len(payee)] == " ":
-            description = description[len(payee) :].strip()
     row["payee"] = payee
     row["description"] = description
 
@@ -124,7 +114,7 @@ class Source:
             self._load_state()
         else:
             self.state = {}
-        self.oauth_manager = _OAuthManager(self.cfg.truelayer, self.state)
+        self.oauth_manager = _OAuthManager(self.cfg.truelayer, self.logger, self.state)
 
     def _load_state(self):
         with self.state_path.open("r") as f:
@@ -317,8 +307,9 @@ class _OAuthManager:
     PORT = 3000
     REDIRECT_URI = "http://localhost:3000/callback"
 
-    def __init__(self, cfg: config.Truelayer, state: dict):
+    def __init__(self, cfg: config.Truelayer, logger: logging.Logger, state: dict):
         self.cfg = cfg
+        self.logger = logger
         self.state = state
 
     async def get_access_token(self) -> str:
@@ -345,36 +336,38 @@ class _OAuthManager:
     async def _refresh_access_token(self) -> None:
         """Refresh access token with refresh token."""
 
-        logging.info("Attempt to refresh access token.")
         refresh_token = self.state.get("refresh_token", None)
         if not refresh_token:
-            logging.info("Failed to refresh access token: refresh token not available.")
+            self.logger.warning(
+                "Failed to refresh access token: refresh token not available."
+            )
             return
         await self._grant_access_token(refresh_token=refresh_token)
 
     async def _request_access_token(self) -> None:
         """Get access token with regular OAuth flow."""
 
-        logging.info("Attempt to request access token with regular OAuth flow.")
+        self.logger.debug("Attempt to request access token with regular OAuth flow.")
         code = await asyncio.to_thread(self._request_code)
         await self._grant_access_token(code=code)
-        logging.info("Successfully requested access token.")
+        self.logger.info("Successfully requested access token.")
 
     async def _grant_access_token(
         self, code: str | None = None, refresh_token: str | None = None
     ) -> None:
         """Grant access token with code or refresh_token."""
 
-        logging.info("Attempt to grant access token.")
         req = {
             "client_id": self.cfg.client_id,
             "client_secret": self.cfg.client_secret,
         }
         if code:
+            self.logger.debug("Attempt to grant access token.")
             req["grant_type"] = "authorization_code"
             req["redirect_uri"] = self.REDIRECT_URI
             req["code"] = code
         elif refresh_token:
+            self.logger.debug("Attempt to refresh access token.")
             req["grant_type"] = "refresh_token"
             req["refresh_token"] = refresh_token
         else:
@@ -383,15 +376,17 @@ class _OAuthManager:
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.post("https://auth.truelayer.com/connect/token", data=req)
         if r.status_code != httpx.codes.OK:
-            logging.warning(
-                f"Failed to grant access token: server returns " f"{r.status_code}"
-            )
-            return
+            if r.status_code == httpx.codes.UNAUTHORIZED:
+                self.logger.warning(
+                    f"Failed to grant access token: server returns " f"{r.status_code}"
+                )
+                return
+            r.raise_for_status()
         data = r.json()
         self.state["access_token"] = data["access_token"]
         self.state["access_token_expiry_time"] = int(time.time()) + data["expires_in"]
         self.state["refresh_token"] = data["refresh_token"]
-        logging.info("Successfully granted access token.")
+        self.logger.info("Successfully granted access token.")
 
     def _request_code(self) -> str:
         """Get the code to redeem access token with regular OAuth flow."""
@@ -399,10 +394,11 @@ class _OAuthManager:
         state = secrets.token_urlsafe(16)
         code = None
         auth_link = None
+        logger = self.logger
 
         class HttpHandler(http.server.BaseHTTPRequestHandler):
             def do_POST(self) -> None:
-                logging.info("OAuth response received.")
+                logger.debug("OAuth response received.")
                 length = int(self.headers["Content-Length"])
                 body = self.rfile.read(length).decode("utf-8")
                 data = dict(urllib.parse.parse_qsl(body))
@@ -420,16 +416,16 @@ class _OAuthManager:
                     self.wfile.write(response)
                 else:
                     if received_state != state:
-                        logging.warning("OAuth response state mismatches.")
+                        logger.warning("OAuth response state mismatches.")
                     elif not received_code:
-                        logging.warning("OAuth response misses code.")
+                        logger.warning("OAuth response missing code.")
                     self.send_response(302)
                     assert auth_link
                     self.send_header("Location", auth_link)
 
         httpd = http.server.HTTPServer((self.ADDRESS, self.PORT), HttpHandler)
         socketname = httpd.socket.getsockname()
-        logging.info(f"OAuth server listening at {socketname}")
+        self.logger.debug(f"OAuth server listening at {socketname}")
         auth_link = self._build_auth_link(state)
         webbrowser.open_new(auth_link)
 
