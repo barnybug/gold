@@ -1,6 +1,7 @@
 from datetime import datetime
 from dataclasses import dataclass
 from decimal import Decimal
+import logging
 from typing import Optional
 
 from textual.app import ComposeResult
@@ -36,7 +37,6 @@ class Proposal:
 class PostingEditor(Screen):
     BINDINGS = [
         ("escape", "app.pop_screen", "Pop screen"),
-        ("enter", "submitted", "Pop screen"),
         ("down", "app.focus_next", ""),
         ("up", "app.focus_previous", ""),
     ]
@@ -104,6 +104,9 @@ class PostingEditor(Screen):
                     a.value = event.value
 
     def on_input_submitted(self, event: Input.Submitted):
+        if event.input.id == "account":
+            # AutoComplete uses this event to select an item, but cannot determine if it was open at the time or not
+            return
         self.action_submitted()
 
     def action_submitted(self):
@@ -325,6 +328,7 @@ class BalanceScreen(TransactionScreen):
     ]
 
     def __init__(self, *args, **kwargs):
+        self.logger = logging.getLogger("balance")
         self.skipped = set()
         super().__init__(*args, **kwargs)
 
@@ -377,14 +381,14 @@ class BalanceScreen(TransactionScreen):
             loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins)
             for plugin in loaded_plugins:
                 name = plugin.__module__
-                self.log.info(f"[b]{name}[/] plugin running")
+                self.logger.info("%s plugin running", name)
                 for prediction in plugin.predict(tx, postings, pending[1:]):
-                    self.log.info(f"[b]{name}[/] prediction:", prediction)
+                    self.logger.info("%s prediction: %s", name, prediction)
                     proposals.append(Proposal(postings + prediction))
 
             if not proposals:
                 # suggest empty if no others
-                self.log.info("empty suggestion")
+                self.logger.info("empty suggestion")
                 proposals.append(Proposal(postings))
 
         self.proposals = proposals

@@ -13,7 +13,7 @@ requests = "^2.28.2"
 scikit-learn = "^1.2.2"
 joblib = "^1.2.0"
 textual = "^0.19.0"
-textual-autocomplete = {git = "https://github.com/UmBsublime/textual-autocomplete.git", rev = "textual_v0.14.0_compat"}
+textual-autocomplete = "^2.1.0b0"
 httpx = "^0.23.3"
 
 

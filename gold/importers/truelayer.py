@@ -193,7 +193,7 @@ class Source:
 
         total = len(entries)
         entries = data.dedup_entries(tx, entries)
-        self.logger.info(f"{len(entries)} new/{total} entries")
+        self.logger.info(f"%d new/%d entries", len(entries), total)
         if not entries:
             return utils.ImportStats()
 

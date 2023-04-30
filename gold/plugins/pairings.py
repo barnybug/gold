@@ -15,6 +15,7 @@ def transaction(query):
 
 class Plugin:
     WINDOW = 14  # days
+    LIMIT = 5
 
     def predict(
         self,
@@ -31,7 +32,7 @@ class Plugin:
             for others in others_list
             if earliest <= others[0].timestamp <= latest
         ]
-        for n in range(1, len(candidates) + 1):
+        for n in range(1, min(len(candidates), self.LIMIT) + 1):
             for combination in itertools.combinations(candidates, n):
                 total = sum(value for _, value in combination)
                 if total == amount:

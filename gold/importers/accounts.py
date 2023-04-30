@@ -7,7 +7,6 @@ from .csv import Header
 from .. import config
 from .. import data
 from .. import db
-from .. import models
 from .. import utils
 
 

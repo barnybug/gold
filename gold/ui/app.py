@@ -30,6 +30,7 @@ from .. import importers
 from .. import models
 from .. import utils
 from . import dialog
+from . import logs
 from ..utils import Position
 
 
@@ -396,10 +397,16 @@ class MainScreen(Screen):
                 self.query_one("#postings", JournalTable).focus()
 
 
+logs_screen = logs.LogsScreen()
+
+
 def configure_logging():
+    textual_handler = TextualHandler()
     logging.basicConfig(
+        datefmt="[%X]",
+        format="[blue]%(name)s[/] %(message)s",
         level=logging.INFO,
-        handlers=[TextualHandler()],
+        handlers=[textual_handler, logs_screen],
     )
 
 
@@ -407,6 +414,7 @@ class GoldApp(App):
     """A Textual app to manage stopwatches."""
 
     BINDINGS = [
+        ("l", "app.push_screen('logs')", "Show logs"),
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
@@ -418,6 +426,7 @@ class GoldApp(App):
         self.conn = db.connect(self.cfg.data)
         self.install_screen(BalanceScreen(self.cfg, self.conn), "balance")
         self.install_screen(AccountsScreen(self.cfg, self.conn), "accounts")
+        self.install_screen(logs_screen, "logs")
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))

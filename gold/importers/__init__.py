@@ -13,14 +13,14 @@ async def check_all(conn: db.Connection, cfg: config.Config):
     for icfg in cfg.importers:
         mod = __import__("gold.importers.%s" % icfg.module, fromlist=["gold.importers"])
         importer = mod.create(cfg)
-        result = importer.run(conn, icfg)
         try:
+            result = importer.run(conn, icfg)
             if inspect.isawaitable(result):
                 awaitables.append(result)
             else:
                 total_stats += result
         except Exception:
-            logging.exception("%s imported failed", icfg.module)
+            logging.exception("%s import failed", icfg.module)
 
     results = await asyncio.gather(*awaitables, return_exceptions=True)
     failures = [r for r in results if isinstance(r, Exception)]

@@ -82,6 +82,9 @@ class Position(dict[str, Decimal]):
         ret -= b
         return ret
 
+    def __str__(self) -> str:
+        return " ".join(format_amount(key, value) for key, value in self.items())
+
     @property
     def partition(self):
         currencies = [key for key in self.keys() if len(key) == 3]
@@ -159,13 +162,17 @@ class ImportStats:
         return f"{self.created}/{self.records} records ({self.earliest:%Y/%m/%d}-{self.latest:%Y/%m/%d})"
 
 
-def assertion_due(tx: db.Transaction, account_name: str, now: datetime) -> bool:
+def assertion_due(
+    tx: db.Transaction, account_name: str, now: datetime, currency: str | None = None
+) -> bool:
     account = tx.query(models.Account).lookup(name=account_name)
-    last_assertion = (
+    q = (
         tx.query(models.Assertion)
         .filter_by(account_id=account.id)
         .order_by("timestamp DESC")
-        .first()
     )
+    if currency:
+        q = q.filter_by(currency=currency)
+    last_assertion = q.first()
     before = now - timedelta(days=30)
     return last_assertion is None or last_assertion.timestamp < before

@@ -1,3 +1,4 @@
+import itertools
 from typing import Iterable
 from rich.text import Text
 from textual.coordinate import Coordinate
@@ -143,25 +144,32 @@ class JournalTable(PostingsTable):
         for p in postings:
             self.balances.append(balance)
             balance = balance - Position({p.currency: p.amount})
-        self.correct = [0 for i in range(len(postings))]
+        self.asserted: list[models.Assertion | None] = [None] * len(postings)
         for assertion in self.assertions:
             # find the first posting this assertion follows timewise
             i = next(
                 i
                 for i, p in enumerate(self.postings)
                 if p.timestamp < assertion.timestamp
+                and p.currency == assertion.currency
             )
-            correct = self.balances[i].get(assertion.currency, 0) == assertion.amount
-            self.correct[i] = correct
+            self.asserted[i] = assertion
 
         super().watch_postings(postings)
 
+    def balance_cell(self, posting: models.Posting, i: int):
+        balance = self.balances[i]
+        s = utils.format_amount(balance[posting.currency], posting.currency)
+        a = self.asserted[i]
+        if a is None:
+            return s
+        if a.amount == balance[posting.currency]:
+            return Text(s, "green")
+
+        s += " [" + utils.format_amount(a.amount, a.currency) + "]"
+        return Text(s, "red")
+
     def posting_row(self, tx: db.Transaction, posting: models.Posting, i: int):
         row = super().posting_row(tx, posting, i)
-        s = utils.format_amount(self.balances[i][posting.currency], posting.currency)
-        colour = (
-            "green" if self.correct[i] else "red" if self.correct[i] is False else ""
-        )
-        cell = Text(s, colour)
-        row.append(cell)
+        row.append(self.balance_cell(posting, i))
         return row

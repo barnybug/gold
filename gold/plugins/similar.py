@@ -31,8 +31,10 @@ SELECT similar.id, similar.transaction_id FROM similar JOIN balanced ON similar.
         tx.execute(
             sql, [posting.account_id, posting.payee or "", posting.description or ""]
         )
+        print(sql, [posting.account_id, posting.payee or "", posting.description or ""])
 
         for id, transaction_id in tx:
+            print(id, transaction_id)
             # find others in this transaction
             postings = []
             others = tx.query(models.Posting).filter(

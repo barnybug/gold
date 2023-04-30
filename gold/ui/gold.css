@@ -38,6 +38,10 @@ MainScreen #details {
     border: solid $primary;
 }
 
+LogsScreen TextLog {
+    height: 100%;
+}
+
 BalanceApp #postings {
     height: 10;
 }

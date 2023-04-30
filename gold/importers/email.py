@@ -86,7 +86,7 @@ class Importer:
         total_stats = utils.ImportStats()
 
         path = Path(cfg.source).expanduser()
-        self.logger.info(f"Importing '{path}'...")
+        self.logger.info("Importing '%s'...", path)
         with conn.begin() as tx:
             stats = self.process(tx, Path(path))
         total_stats = stats
