@@ -9,7 +9,8 @@ def _check(tx: db.Transaction, description: str, sql: str):
         return
     print(f"FAILED: {description}")
     for row in rows:
-        print(f"{description} {row}")
+        row = " ".join(map(str, row))
+        print(f"{description}: {row}")
 
 
 def _count(tx: db.Transaction, table: str):
@@ -59,7 +60,7 @@ HAVING CAST(SUM(cost_amount) AS INT) != 0
         tx,
         "postings pre opened accounts",
         """
-SELECT p.id
+SELECT p.id, p.timestamp, a.opened, a.name
 FROM postings p
 JOIN accounts a
 ON p.account_id=a.id

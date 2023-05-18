@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 import itertools
 import logging
+import re
 import string
 
 from textual.app import App, ComposeResult
@@ -67,7 +68,8 @@ def build_account_tree(tx: db.Transaction):
         for account_id, group in itertools.groupby(tx, lambda row: row[0])
     }
 
-    accounts = tx.query(models.Account).filter(db.eq("closed", None)).order_by("name")
+    accounts = tx.query(models.Account).order_by("name")
+    accounts = accounts.filter(db.eq("closed", None))
     root = Account("", {}, None)
     for account in accounts:
         n = account.name
@@ -196,6 +198,7 @@ class MainScreen(Screen):
         ("/", "search", "Search"),
         ("escape", "escape", "Clear filters"),
     ]
+    AUTO_FOCUS = "#postings"
 
     def __init__(self, cfg: config.Config, conn: db.Connection, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -211,7 +214,6 @@ class MainScreen(Screen):
             postings = JournalTable(self.conn, id="postings")
             postings.abbr_accounts = True
             postings.thread_marker = True
-            postings.focus()
             yield postings
 
             table = PostingsTable(self.conn, id="details")
@@ -284,7 +286,7 @@ class MainScreen(Screen):
             q = (
                 tx.query(models.Posting)
                 .order_by("timestamp DESC, transaction_id DESC")
-                .limit(200)
+                .limit(2000)
             )
             if self.account_selected is not None:
                 account_ids = self.account_selected.descendant_ids
@@ -299,6 +301,8 @@ class MainScreen(Screen):
                     db.like("payee", f"%{text_filter}%"),
                     db.like("description", f"%{text_filter}%"),
                 ]
+                if re.fullmatch(r"[A-Z0-9]{3,}", text_filter):
+                    filters.append(db.like("currency", f"{text_filter}%"))
                 try:
                     number = Decimal(text_filter)
                     filters.append(db.eq("ABS(amount)", number))

@@ -133,7 +133,7 @@ class Importer:
                 currency = row[currency_col]
             else:
                 currency = self.cfg.default_currency
-            if debit_col is not None and row[debit_col] not in ("", "n/a"):
+            if debit_col is not None and row[debit_col] not in ("", "n/a", "-"):
                 amount, currency = utils.parse_value(row[debit_col], currency)
                 amount = amount.copy_negate()
             elif amount_col is not None:
@@ -190,8 +190,12 @@ class Importer:
         self.logger.debug("raw entries: %d", len(entries))
 
         for account_name, bs in balances.items():
-            bs.sort()
-            timestamp, amount, currency = bs[-1]
+            newest = max(timestamp for timestamp, _, _ in bs)
+            if bs[0][0] == newest: # reverse ordered statement
+                timestamp, amount, currency = bs[0]
+            else:
+                bs.sort()
+                timestamp, amount, currency = bs[-1]
             if not utils.assertion_due(tx, account_name, timestamp, currency):
                 continue
             assertion = models.Assertion(

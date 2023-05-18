@@ -84,9 +84,6 @@ class PostingEditor(Screen):
                 self.posting.cost_currency, id="cost_currency", classes="currency"
             )
 
-    def on_mount(self):
-        self.query(Input).first().focus()
-
     def on_input_changed(self, event: Input.Changed):
         if event.input.id == "account":
             with self.conn.begin() as tx:

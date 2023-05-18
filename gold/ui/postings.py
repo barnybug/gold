@@ -148,11 +148,16 @@ class JournalTable(PostingsTable):
         for assertion in self.assertions:
             # find the first posting this assertion follows timewise
             i = next(
-                i
-                for i, p in enumerate(self.postings)
-                if p.timestamp < assertion.timestamp
-                and p.currency == assertion.currency
+                (
+                    i
+                    for i, p in enumerate(self.postings)
+                    if p.timestamp < assertion.timestamp
+                    and p.currency == assertion.currency
+                ),
+                None,
             )
+            if i is None:
+                continue
             self.asserted[i] = assertion
 
         super().watch_postings(postings)

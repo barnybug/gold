@@ -64,7 +64,6 @@ class AccountsScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Header()
         table = AccountsTable()
-        table.focus()
         yield table
         yield Checkbox("Show closed accounts", id="show_closed")
         with Container(id="buttons"):
@@ -193,9 +192,6 @@ class EditAccountScreen(ModalScreen):
             with Container(id="buttons"):
                 yield Button(self.title.split()[0], variant="success", id="ok")
                 yield Button("Cancel", id="cancel")
-
-    def on_mount(self):
-        self.query(Input).first().focus()
 
     def on_button_pressed(self, event: Button.Pressed):
         if event.button.id == "ok":
