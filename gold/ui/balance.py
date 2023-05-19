@@ -1,7 +1,8 @@
 from datetime import datetime
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 import logging
+from multiprocessing import Value
 from typing import Optional
 
 from textual.app import ComposeResult
@@ -104,16 +105,20 @@ class PostingEditor(Screen):
         if event.input.id == "account":
             # AutoComplete uses this event to select an item, but cannot determine if it was open at the time or not
             return
-        self.action_submitted()
+        if self.validate():
+            self.action_submitted()
 
-    def action_submitted(self):
+    def _posting(self):
         amount = Decimal(self.query_one("#amount", Input).value)
         currency = self.query_one("#currency", Input).value
+        utils.validate_currency(currency)
         cost_amount = Decimal(self.query_one("#cost_amount", Input).value)
         cost_currency = self.query_one("#cost_currency", Input).value
+        utils.validate_currency(cost_currency)
+        timestamp = utils.parse_timestamp(self.query_one("#date", Input).value)
         posting = models.Posting(
             id=self.posting.id,
-            timestamp=datetime.strptime(self.query_one("#date", Input).value, FORMAT),
+            timestamp=timestamp,
             key=self.posting.key,
             account_id=self.account.id if self.account else None,
             payee=self.query_one("#payee", Input).value,
@@ -124,8 +129,19 @@ class PostingEditor(Screen):
             cost_currency=cost_currency,
             transaction_id=self.posting.transaction_id,
         )
+        return posting
+
+    def validate(self):
+        try:
+            self._posting()
+        except (ValueError, DecimalException):
+            return False
+        return True
+
+    def action_submitted(self):
         self.app.pop_screen()
         # Post submitted to calling screen
+        posting = self._posting()
         self.app.screen.post_message(self.Submitted(posting))
 
 

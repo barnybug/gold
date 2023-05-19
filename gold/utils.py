@@ -129,6 +129,11 @@ def format_timestamp(d: datetime | None) -> str:
     return d.astimezone(None).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def validate_currency(currency: str):
+    if not re.match(r"[A-Z][A-Z0-9]{2,}$", currency):
+        raise ValueError("invalid currency")
+
+
 @dataclass
 class ImportStats:
     records: int = 0
