@@ -144,6 +144,13 @@ class AccountsTree(Static):
             tree.clear()
             traverse(root_account, tree.root)
 
+    @property
+    def account_selected(self) -> Account | None:
+        tree = self.query_one(Tree)
+        if node := tree.cursor_node:
+            return node.data
+        return None
+
     def on_key(self, event: events.Key) -> None:
         if event.character and event.character in string.ascii_uppercase:
             c = event.character.upper()
@@ -186,8 +193,6 @@ class SearchInput(Input):
 
 
 class MainScreen(Screen):
-    account_selected: Account | None = None
-
     BINDINGS = [
         ("a", "add_transaction", "Add transaction"),
         ("b", "push_screen('balance')", "Balance screen"),
@@ -226,7 +231,6 @@ class MainScreen(Screen):
         self.load_data()
 
     def on_tree_node_selected(self, event: Tree.NodeSelected):
-        self.account_selected = event.node.data
         self.load_data()
 
     def on_input_changed(self, event: Input.Changed):
@@ -288,9 +292,10 @@ class MainScreen(Screen):
                 .order_by("timestamp DESC, transaction_id DESC")
                 .limit(2000)
             )
-            if self.account_selected is not None:
-                account_ids = self.account_selected.descendant_ids
-                balance = self.account_selected.descendant_total
+            tree = self.query_one(AccountsTree)
+            if account := tree.account_selected:
+                account_ids = account.descendant_ids
+                balance = account.descendant_total
                 q = q.filter(db.in_("account_id", account_ids))
             else:
                 balance = self.root_account.descendant_total
