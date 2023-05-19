@@ -125,6 +125,13 @@ class Source:
             json.dump(self.state, f, indent=2, sort_keys=True)
 
     async def process(self, tx: db.Transaction):
+        if last_refresh := self.state.get("last_refresh"):
+            last_refresh = datetime.datetime.fromtimestamp(last_refresh)
+            age = datetime.datetime.now() - last_refresh
+            if age < datetime.timedelta(hours=12):
+                self.logger.info("Last refresh: %s, skipping", last_refresh)
+                return utils.ImportStats()
+
         await self.oauth_manager.get_access_token()
         self._save_state()
 
@@ -190,6 +197,9 @@ class Source:
                     )
                     entry = data.AddAssertionEntry(assertion, cfg["account"])
                     entries.append(entry)
+
+        self.state["last_refresh"] = int(time.time())
+        self._save_state()
 
         total = len(entries)
         entries = data.dedup_entries(tx, entries)
