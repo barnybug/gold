@@ -1,10 +1,11 @@
 import itertools
+from functools import cache
 from pathlib import Path
 
 import joblib
 
 from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import make_pipeline, Pipeline
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
@@ -20,30 +21,30 @@ def transaction(query):
         yield list(group)
 
 
-class Plugin:
-    def __init__(self, cfg: config.Config):
-        self.model_path = cfg.data / "classifier.pickle"
-        self.model = None
+class BaseModel:
+    def __init__(self, model: Pipeline):
+        self.model = model
 
-    def _features(self, posting: models.Posting):
-        text = " ".join([posting.payee or "", posting.description or ""])
-        row = [text, posting.amount.is_signed()]
-        return row
+    @classmethod
+    @cache
+    def load(cls, path: Path):
+        model = joblib.load(path)
+        return cls(model)
 
-    def load_or_train(self, tx):
-        if self.model_path.exists():
-            self.model = joblib.load(self.model_path)
-            return
+    @classmethod
+    def load_or_train(cls, path: Path, tx):
+        if path.exists():
+            return cls.load(path)
 
-        self.train(tx)
-        self.save_model()
-
-    def save_model(self):
-        if self.model:
-            joblib.dump(self.model, self.model_path)
-
-    def train(self, tx):
-        print("Training classifier...", end="", flush=True)
+        model = cls.create_model()
+        ret = cls(model)
+        if not ret.train(tx):
+            return None
+        ret.save_model(path)
+        return ret
+    
+    @classmethod
+    def create_model(cls):
         pre = ColumnTransformer(
             [
                 ("text", CountVectorizer(), 0),
@@ -51,30 +52,61 @@ class Plugin:
             ]
         )
         svc = LinearSVC()
-        model = make_pipeline(pre, svc)
+        return make_pipeline(pre, svc)
 
-        y = []
+    def _features(self, posting: models.Posting):
+        text = " ".join([posting.payee or "", posting.description or ""])
+        signed = posting.amount.is_signed()
+        row = [text, signed]
+        return row
+
+    def train(self, tx) -> bool:
+        print("Training classifier...", end="", flush=True)
+        ys = []
         rows = []
         query = tx.query(models.Posting).filter(db.ne("transaction_id", None))
         for postings in transaction(query):
-            if len(postings) != 2:
-                continue
-            for n in range(0, len(postings)):
-                row = self._features(postings[n])
+            for row, y in self._rows(postings):
                 rows.append(row)
-                accounts = " ".join(
-                    str(p.account_id) for i, p in enumerate(postings) if i != n
-                )
-                y.append(accounts)
+                ys.append(y)
 
         if len(rows) < 2:
             print("insufficient training data")
-            self.model = None
-            return
+            return False
 
-        model.fit(rows, y)
-        self.model = model
+        self.model.fit(rows, ys)
         print("done")
+        return True
+    
+    def predict(self, posting: models.Posting):
+        row = self._features(posting)
+        (accounts,) = self.model.predict([row])
+        accounts = [int(a) for a in accounts.split(" ")]
+        return accounts
+
+    def save_model(self, path):
+        joblib.dump(self.model, path)
+
+    def _rows(self, postings):
+        return []
+
+
+class Model(BaseModel):
+    def _rows(self, postings: list[models.Posting]):
+        if len(postings) != 2:
+            return
+        for n in range(0, len(postings)):
+            row = self._features(postings[n])
+            accounts = " ".join(
+                str(p.account_id) for i, p in enumerate(postings) if i != n
+            )
+            yield row, accounts
+
+
+class Plugin:
+    def __init__(self, cfg: config.Config):
+        self.cfg = cfg
+        self.model = None
 
     def predict(
         self,
@@ -87,13 +119,12 @@ class Plugin:
         posting = postings[0]
 
         if self.model is None:
-            self.load_or_train(tx)
+            path = self.cfg.data / "classifier.pickle"
+            self.model = Model.load_or_train(path, tx)
             if self.model is None:
                 return
 
-        row = self._features(posting)
-        (accounts,) = self.model.predict([row])
-        accounts = [int(a) for a in accounts.split(" ")]
+        accounts = self.model.predict(posting)
         if accounts == [posting.account_id]:
             # Don't predict circular transactions
             return

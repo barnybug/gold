@@ -439,7 +439,7 @@ class GoldApp(App):
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
-        self.run_worker(self.imports(), name="imports")
+        self.run_worker(self.imports(), name="imports", exit_on_error=False)
         return super().compose()
 
     async def imports(self):

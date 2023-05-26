@@ -37,6 +37,9 @@ class Posting(NamedTuple):
     transaction_id: Optional[int] = None
     source_id: Optional[int] = None
 
+    def __str__(self) -> str:
+        return f"""'{self.payee}' "{self.description}" {self.currency}{self.amount}"""
+
 
 class Source(NamedTuple):
     id: int

@@ -1,4 +1,3 @@
-import argparse
 import datetime
 import email
 import mailbox
@@ -12,13 +11,13 @@ from html.parser import HTMLParser
 
 
 import dateutil.parser
-from rich import print
 
 from .. import config
 from .. import data
 from .. import db
 from .. import models
 from .. import utils
+from ..plugins import ml
 
 
 class HTMLFilter(HTMLParser):
@@ -77,6 +76,13 @@ class ParseError(Exception):
     pass
 
 
+class Model(ml.BaseModel):
+    def _rows(self, postings: list[models.Posting]):
+        for posting in postings:
+            row = self._features(posting)
+            yield row, str(posting.account_id)
+
+
 class Importer:
     def __init__(self, cfg: config.Config):
         self.logger = logging.getLogger("email")
@@ -88,15 +94,44 @@ class Importer:
         path = Path(cfg.source).expanduser()
         self.logger.info("Importing '%s'...", path)
         with conn.begin() as tx:
-            stats = self.process(tx, Path(path))
+            stats = self.process(tx, Path(path), cfg)
         total_stats = stats
         return total_stats
 
-    def process(self, tx: db.Transaction, path: Path):
+    def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
         journal = data.Journal.open(self.cfg)
         entries = []
+        model_path = self.cfg.data / "email.pickle"
+
+        def predict_account(posting: models.Posting):
+            model = Model.load_or_train(model_path, tx) # cached
+            if model is None:
+                return "Expenses:FIXME"
+            account_ids = model.predict(posting)
+            account = tx.query(models.Account).lookup(id=account_ids[0])
+            self.logger.info("predicted: %s for %s", account.name, posting)
+            return account.name
+        
+        for order in self.get_orders(path, icfg):
+            entries.extend(to_entries(order, predict_account))
+
+        entries = data.dedup_entries(tx, entries)
+        if not entries:
+            return utils.ImportStats()
+
+        created = journal.log(
+            tx,
+            entries,
+            description=f"Import of {path}",
+            source={"email": str(path)},
+        )
+        return utils.ImportStats.postings([e.posting for e in entries], created)
+
+        
+    def get_orders(self, path: Path, icfg: config.Importer):
         mbox = mailbox.mbox(path)
-        for message in mbox:
+        processed_keys = []
+        for key, message in mbox.iteritems():
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
                 subject = email.header.decode_header(subject)[0][0].decode("utf-8")
@@ -149,24 +184,28 @@ class Importer:
                 else:
                     self.logger.warning("Skipping mail: %r", subject)
                     continue
-                entries.extend(to_entries(order))
+
+                processed_keys.append(key)
+                yield order
             except ParseError as ex:
                 self.logger.exception(
                     "Failed to parse: %r (%s)", message["Subject"], ex
                 )
+
+        # archive messages
+        if icfg.archive and icfg.account:
+            name = f"{datetime.datetime.now():%Y}.mbox"
+            archive_path = self.cfg.documents / icfg.account.replace(":", "/") / name
+            archive_path.parent.mkdir(parents=True, exist_ok=True)
+            archive = mailbox.mbox(archive_path, create=True)
+            for key in processed_keys:
+                archive.add(mbox[key])
+                mbox.remove(key)
+
+            archive.close()
+            self.logger.info("Archived %d messages -> %s", len(processed_keys), archive_path)
+
         mbox.close()
-
-        entries = data.dedup_entries(tx, entries)
-        if not entries:
-            return utils.ImportStats()
-
-        created = journal.log(
-            tx,
-            entries,
-            description=f"Import of {path}",
-            source={"email": str(path)},
-        )
-        return utils.ImportStats.postings([e.posting for e in entries], created)
 
 
 def parse_amazon_text(text, subject, date):
@@ -295,7 +334,7 @@ def parse_ebay_text(text, date):
     )
 
 
-def to_entries(order: Order) -> list[data.AddPostingEntry]:
+def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
     item_total = sum(item.price for item in order.items)
     if order.payments:
         payments_total = sum(p[1] for p in order.payments)
@@ -319,7 +358,7 @@ def to_entries(order: Order) -> list[data.AddPostingEntry]:
             ),
             timestamp=timestamp,
             account_id=None,
-            payee=item.sold_by,
+            payee=item.sold_by if item.sold_by else order.payee,
             description=item.name,
             amount=item.price,
             currency="GBP",
@@ -332,7 +371,7 @@ def to_entries(order: Order) -> list[data.AddPostingEntry]:
     ]
     transaction = uuid.uuid4().hex
     entries = [
-        data.AddPostingEntry(posting, "Expenses:FIXME", transaction)
+        data.AddPostingEntry(posting, predict_account(posting), transaction)
         for posting in postings
     ]
 

@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Iterable
 
 from gold import data
 from gold import db
@@ -26,14 +27,14 @@ def sample_posting(seq: int, **kwargs) -> models.Posting:
     return p
 
 
-def sample_postings(seq: int, tmp_db, **kwargs) -> models.Posting:
+def sample_postings(seq: int, tmp_db, **kwargs) -> Iterable[models.Posting]:
     with tmp_db.begin() as tx:
         for i in range(seq):
             p = sample_posting(i, **kwargs)
             yield tx.insert(p._replace(key=data.unique_key()))
 
 
-def sample_accounts(seq: int, tmp_db) -> models.Account:
+def sample_accounts(seq: int, tmp_db) -> Iterable[models.Account]:
     with tmp_db.begin() as tx:
         for i in range(seq):
             a = models.Account(id=None, name="Assets:Account%d" % i)

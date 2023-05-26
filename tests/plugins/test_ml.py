@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from gold import config
 from gold import db
 from gold.plugins.ml import Plugin
