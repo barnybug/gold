@@ -1,0 +1,51 @@
+Amazon.co.uk Dispatch Confirmation
+Order: #202-0000000-0000003
+https://www.amazon.co.uk/ref=TE_3p_tex_g
+
+___________________________________________________________________________
+
+Hello,
+We thought you'd like to know that KW-Commerce dispatched your item(s). Your order is on the way, and can no longer be changed.
+
+
+Arriving:
+Thursday, November 17
+
+
+Track your item(s): https://www.amazon.co.uk/gp/css/shiptrack/view.html/ref=TE_3p_typ?ie=UTF8&addressID=xxxxxxxxxxxx&latestArrivalDate=1668729599&orderID=202-0000000-0000003&shipmentDate=1668038399&orderingShipmentId=00000000000000&packageId=1
+
+
+Your order was sent to the following address:
+	
+John
+Exampleton
+
+Order Total: £13.99
+Paid by Gift card: £2.00
+
+Paid by Amex: £11.99
+
+
+
+============================================================================
+
+Order summary
+1 X kwmobile 5x RJ45 Network Socket (1 Port) Kit - Shielded Surface Mounted Single Wall Socket with CAT6A Ethernet LAN Cable Port and 5x Keystone Module
+Sold by KW-Commerce
+£13.99
+Condition: New
+___________________________________________________________________________
+============================================================================
+
+It's easy to return an item. Visit our Online Returns Centre: 
+https://www.amazon.co.uk/returns-support?ref=TE_3p_tex_r
+
+If you need further assistance with your order, please contact the seller KW-Commerce: https://www.amazon.co.uk/gp/help/contact-seller/contact-seller.html?ie=UTF8&orderID=202-0000000-0000003&sellerID=A2N58YCCQNSUNR&ref=TE_3p_tex_mcf 
+
+We hope to see you again soon.
+Amazon.co.uk
+___________________________________________________________________________
+
+Visit our Returns Support Centre: https://www.amazon.co.uk/returns to return your item. If you don’t want to use our Returns Support Centre, and you want to exercise your right of cancellation, you may use this form: https://images-na.ssl-images-amazon.com/images/G/02/cs/documents/CancellationformMFN14_uk._V350984941_.pdf.
+
+Please note: This email was sent from a notification-only address that can't accept incoming email. Please do not reply to this message. 

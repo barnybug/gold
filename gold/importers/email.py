@@ -68,7 +68,7 @@ class Order:
 class Item:
     name: str
     price: Decimal
-    condition: str
+    condition: str | None
     sold_by: str
 
 
@@ -83,22 +83,164 @@ class Model(ml.BaseModel):
             yield row, str(posting.account_id)
 
 
+class SimpleOrderParser:
+    def parse(self, message: mailbox.Message, subject: str, text: str) -> Order:
+        date = dateutil.parser.parse(message["Date"])
+        if "Amazon" in subject:
+            return self.parse_amazon_text(text, subject, date)
+        if "screwfix" in message["From"]:
+            return self.parse_screwfix_text(text, date)
+        if "eBay" in message["From"]:
+            return self.parse_ebay_text(text, date)
+        raise ParseError("Sender not recognised")
+
+    @staticmethod
+    def parse_amazon_text(text, subject, date):
+        items = []
+        payments = []
+
+        if "dispatched" in subject:
+            # Order dispatched email
+            parse = re.search(
+                r"Order: #([-0-9]+)\n.*Order Total:\s+(\S+)\s+(.*)(?:Your item|=====).*Order summary\n(.+)\n={20,}",
+                text,
+                re.DOTALL,
+            )
+            if not parse:
+                raise ParseError("Unable to parse amazon dispatched body")
+            order_id, total, payment_text, items_text = parse.groups()
+            total, _ = utils.parse_value(total, "GBP")
+
+            payments = [m for m in re.findall(r"Paid by ([^:]+): (\S+)", payment_text)]
+            payments = [(a, utils.parse_value(b, "GBP")[0]) for a, b in payments]
+
+            for m in re.finditer(
+                r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text
+            ):
+                quantity, name, condition, sold_by, price = m.groups()
+                name = name.strip()
+                if quantity != "1":
+                    name = f"{quantity} X {name}"
+                price, _ = utils.parse_value(price, "GBP")
+                item = Item(name.strip(), price, condition, sold_by)
+                items.append(item)
+        else:
+            # Order placed email
+            parse = re.search(
+                r"Order #([-0-9]+)\n.*Ordered item\(s\):\n(.+)\n\n\s+Order Total:\s+(\S+)",
+                text,
+                re.DOTALL,
+            )
+            if not parse:
+                raise ParseError("Unable to parse amazon order body")
+            order_id, items_text, total = parse.groups()
+            total, _ = utils.parse_value(total, "GBP")
+
+            for m in re.finditer(
+                r"\s+(.+)\n\s+(.+)\n(?:\s+Condition: (.+)\n)?\s+Sold by: (.+)", items_text
+            ):
+                name, price, condition, sold_by = m.groups()
+                price, _ = utils.parse_value(price, "GBP")
+                item = Item(name.strip(), price, condition, sold_by)
+                items.append(item)
+
+        if not items:
+            raise ParseError("No items parsed")
+
+        return Order(
+            payee="Amazon",
+            order_id=order_id,
+            date=date,
+            items=items,
+            total=total,
+            payments=payments,
+        )
+
+
+    @staticmethod
+    def parse_screwfix_text(text, date):
+        parse = re.search(
+            r"Order number: (\w+).*?(\w{5} x \d.*)\sSub\stotal.+Total\s\(inc.\sVAT\)\s+(\S+)",
+            text,
+            re.DOTALL,
+        )
+        if not parse:
+            raise ParseError("Unable to parse screwfix body")
+        order_id, items_text, total = parse.groups()
+        total, _ = utils.parse_value(total, "GBP")
+
+        items = []
+        for m in re.finditer(
+            r"(\w{5})\sx\s(\d+)\s([^£]+)\s(£[0-9.]+)", items_text, re.DOTALL
+        ):
+            _, quantity, name, price = m.groups()
+            name = name.replace("\n", " ")
+            price, _ = utils.parse_value(price, "GBP")
+            if quantity != "1":
+                name = f"{quantity} x {name}"
+            item = Item(name, price, None, None)
+            items.append(item)
+
+        return Order(
+            payee="Screwfix",
+            order_id=order_id,
+            date=date,
+            items=items,
+            total=total,
+            payments=None,
+        )
+
+
+    @staticmethod
+    def parse_ebay_text(text, date):
+        parse = re.search(
+            r"View order details\n(?:[^\n]+\n){2}([^\n]+).*?Total: (\S+).*?Order number: ([-\d]+).*?Your seller:\n(\w+).*?Postage\n([^\n]+)",
+            text,
+            re.DOTALL,
+        )
+
+        if not parse:
+            raise ParseError("Unable to parse ebay body")
+        # TODO multiple items
+        item_name, total, order_id, seller, postage = parse.groups()
+        total, _ = utils.parse_value(total, "GBP")
+        items = [Item(item_name, total, None, seller)]
+
+        if postage != "Free":
+            breakpoint()
+            pass  # TODO
+
+        payments = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
+        payments = [(a, utils.parse_value(b, "GBP")[0]) for a, b in payments]
+
+        return Order(
+            payee="eBay",
+            order_id=order_id,
+            date=date,
+            items=items,
+            total=total,
+            payments=payments,
+        )
+
+
+
+
 class Importer:
     def __init__(self, cfg: config.Config):
         self.logger = logging.getLogger("email")
         self.cfg = cfg
 
-    def run(self, conn: db.Connection, cfg: config.Importer):
+    async def run(self, conn: db.Connection, cfg: config.Importer):
         total_stats = utils.ImportStats()
 
         path = Path(cfg.source).expanduser()
         self.logger.info("Importing '%s'...", path)
         with conn.begin() as tx:
-            stats = self.process(tx, Path(path), cfg)
+            stats = await self.process(tx, Path(path), cfg)
         total_stats = stats
         return total_stats
 
-    def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
+    async def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
         journal = data.Journal.open(self.cfg)
         entries = []
         model_path = self.cfg.data / "email.pickle"
@@ -112,7 +254,7 @@ class Importer:
             self.logger.info("predicted: %s for %s", account.name, posting)
             return account.name
         
-        for order in self.get_orders(path, icfg):
+        async for order in self.get_orders(path, icfg):
             entries.extend(to_entries(order, predict_account))
 
         entries = data.dedup_entries(tx, entries)
@@ -128,68 +270,41 @@ class Importer:
         return utils.ImportStats.postings([e.posting for e in entries], created)
 
         
-    def get_orders(self, path: Path, icfg: config.Importer):
+    async def get_orders(self, path: Path, icfg: config.Importer):
         mbox = mailbox.mbox(path)
         processed_keys = []
+        parser = SimpleOrderParser()
         for key, message in mbox.iteritems():
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
                 subject = email.header.decode_header(subject)[0][0].decode("utf-8")
             self.logger.debug("Processing email: %s", subject)
 
-            def text():
-                text_parts = [
-                    part
-                    for part in message.walk()
-                    if part.get_content_type() == "text/plain"
-                ]
-                if not text_parts:
-                    raise ParseError("No plain text parts")
-                text_part = text_parts[0]
-                return text_part.get_payload(decode=True).decode(
-                    text_part.get_content_charset()
+            text_by_type = {}
+            for part in message.walk():
+                if part.get_content_type() not in ("text/plain", "text/html"):
+                    continue
+                if part.get_content_type() in text_by_type:
+                    continue
+                text = part.get_payload(decode=True).decode(
+                    part.get_content_charset()
                 )
-
-            def html():
-                html_parts = [
-                    part
-                    for part in message.walk()
-                    if part.get_content_type() == "text/html"
-                ]
-                if not html_parts:
-                    raise ParseError("No plain html parts")
-                html_part = html_parts[0]
-                html = html_part.get_payload(decode=True).decode(
-                    html_part.get_content_charset()
-                )
-                return HTMLFilter.convert_html_to_text(html)
+                text_by_type[part.get_content_type()] = text
 
             try:
-                date = dateutil.parser.parse(message["Date"])
-                if "Amazon" in subject:
-                    order = parse_amazon_text(text(), subject, date)
-                    self.logger.debug(
-                        "Successfully parsed Amazon order: %s", order.order_id
-                    )
-                elif "screwfix" in message["From"]:
-                    order = parse_screwfix_text(text(), date)
-                    self.logger.debug(
-                        "Successfully parsed Screwfix order: %s", order.order_id
-                    )
-                elif "eBay" in message["From"]:
-                    order = parse_ebay_text(html(), date)
-                    self.logger.debug(
-                        "Successfully parsed eBay order: %s", order.order_id
-                    )
-                else:
-                    self.logger.warning("Skipping mail: %r", subject)
-                    continue
+                if part := text_by_type.get("text/plain"):
+                    text = part
+                elif html := text_by_type.get("text/html"):
+                    text = HTMLFilter.convert_html_to_text(html)
+                else: 
+                    raise ParseError("No plain or html text parts")
 
+                order = parser.parse(message, subject, text)
                 processed_keys.append(key)
                 yield order
             except ParseError as ex:
                 self.logger.exception(
-                    "Failed to parse: %r (%s)", message["Subject"], ex
+                    "Failed to parse: %r (%s)", subject, ex
                 )
 
         # archive messages
@@ -206,132 +321,6 @@ class Importer:
             self.logger.info("Archived %d messages -> %s", len(processed_keys), archive_path)
 
         mbox.close()
-
-
-def parse_amazon_text(text, subject, date):
-    items = []
-    payments = []
-
-    if "dispatched" in subject:
-        # Order dispatched email
-        parse = re.search(
-            r"Order: #([-0-9]+)\n.*Order Total:\s+(\S+)\s+(.*)(?:Your item|=====).*Order summary\n(.+)\n={20,}",
-            text,
-            re.DOTALL,
-        )
-        if not parse:
-            raise ParseError("Unable to parse amazon dispatched body")
-        order_id, total, payment_text, items_text = parse.groups()
-        total, _ = utils.parse_value(total, "GBP")
-
-        payments = [m for m in re.findall(r"Paid by ([^:]+): (\S+)", payment_text)]
-        payments = [(a, utils.parse_value(b, "GBP")[0]) for a, b in payments]
-
-        for m in re.finditer(
-            r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text
-        ):
-            quantity, name, condition, sold_by, price = m.groups()
-            name = name.strip()
-            if quantity != "1":
-                name = f"{quantity} X {name}"
-            price, _ = utils.parse_value(price, "GBP")
-            item = Item(name.strip(), price, condition, sold_by)
-            items.append(item)
-    else:
-        # Order placed email
-        parse = re.search(
-            r"Order #([-0-9]+)\n.*Ordered item\(s\):\n(.+)\n\n\s+Order Total:\s+(\S+)",
-            text,
-            re.DOTALL,
-        )
-        if not parse:
-            raise ParseError("Unable to parse amazon order body")
-        order_id, items_text, total = parse.groups()
-        total, _ = utils.parse_value(total, "GBP")
-
-        for m in re.finditer(
-            r"\s+(.+)\n\s+(.+)\n(?:\s+Condition: (.+)\n)?\s+Sold by: (.+)", items_text
-        ):
-            name, price, condition, sold_by = m.groups()
-            price, _ = utils.parse_value(price, "GBP")
-            item = Item(name.strip(), price, condition, sold_by)
-            items.append(item)
-
-    if not items:
-        raise ParseError("No items parsed")
-
-    return Order(
-        payee="Amazon",
-        order_id=order_id,
-        date=date,
-        items=items,
-        total=total,
-        payments=payments,
-    )
-
-
-def parse_screwfix_text(text, date):
-    parse = re.search(
-        r"Order number: (\w+).*?(\w{5} x \d.*)\sSub\stotal.+Total\s\(inc.\sVAT\)\s+(\S+)",
-        text,
-        re.DOTALL,
-    )
-    if not parse:
-        raise ParseError("Unable to parse screwfix body")
-    order_id, items_text, total = parse.groups()
-    total, _ = utils.parse_value(total, "GBP")
-
-    items = []
-    for m in re.finditer(
-        r"(\w{5})\sx\s(\d+)\s([^£]+)\s(£[0-9.]+)", items_text, re.DOTALL
-    ):
-        _, quantity, name, price = m.groups()
-        name = name.replace("\n", " ")
-        price, _ = utils.parse_value(price, "GBP")
-        if quantity != "1":
-            name = f"{quantity} x {name}"
-        item = Item(name, price, None, None)
-        items.append(item)
-
-    return Order(
-        payee="Screwfix",
-        order_id=order_id,
-        date=date,
-        items=items,
-        total=total,
-        payments=None,
-    )
-
-
-def parse_ebay_text(text, date):
-    parse = re.search(
-        r"View order details\n(?:[^\n]+\n){2}([^\n]+).*?Total: (\S+).*?Order number: ([-\d]+).*?Your seller:\n(\w+).*?Postage\n([^\n]+)",
-        text,
-        re.DOTALL,
-    )
-
-    if not parse:
-        raise ParseError("Unable to parse ebay body")
-    # TODO multiple items
-    item_name, total, order_id, seller, postage = parse.groups()
-    total, _ = utils.parse_value(total, "GBP")
-    items = [Item(item_name, total, None, seller)]
-
-    if postage != "Free":
-        breakpoint()
-        pass  # TODO
-
-    payments = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
-    payments = [(a, utils.parse_value(b, "GBP")[0]) for a, b in payments]
-
-    return Order(
-        payee="eBay",
-        order_id=order_id,
-        date=date,
-        items=items,
-        total=total,
-        payments=payments,
-    )
 
 
 def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
