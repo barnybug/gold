@@ -1,115 +1,167 @@
+import asyncio
+import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from gold.importers.email import SimpleOrderParser, Order, Item
+from gold.importers.email import SimpleOrderParser, OpenAIOrderParser, Item
+
+
+def parse(from_address, text):
+    parser = OpenAIOrderParser()
+    # parser = SimpleOrderParser()
+    order = parser.parse(datetime.datetime(2023, 1, 1), from_address, text)
+    if asyncio.iscoroutine(order):
+        order = asyncio.run(order)
+    return order
 
 
 def test_amazon_parsing1():
     text = (Path(__file__).parent / "amazon_dispatched1.txt").read_text()
-    order = SimpleOrderParser.parse_amazon_text(text, "dispatched", None)
+    order = parse("Amazon", text)
     assert order
     assert order.order_id == "204-0000000-0000001"
     item = Item(
-        name='Makita DUB185Z 18V Li-ion LXT Blower - Batteries and Charger Not Included',
+        quantity=1,
+        name="Makita DUB185Z 18V Li-ion LXT Blower - Batteries and Charger Not Included",
         price=Decimal("46.20"),
-        condition=None,
-        sold_by='Amazon EU S.a.r.L.',
+        sold_by="Amazon EU S.a.r.L.",
     )
     assert order.items == [item]
+
 
 def test_amazon_parsing2():
     text = (Path(__file__).parent / "amazon_dispatched2.txt").read_text()
-    order = SimpleOrderParser.parse_amazon_text(text, "dispatched", None)
+    order = parse("Amazon", text)
     assert order
     assert order.order_id == "202-0000000-0000002"
     item = Item(
-        name='STANLEY FATMAX XTREME Torpedo Level Heavy Duty Aluminium Body and Magnetic Base Including 3 Reversible Vials 0-43-609',
+        quantity=1,
+        name="STANLEY FATMAX XTREME Torpedo Level Heavy Duty Aluminium Body and Magnetic Base Including 3 Reversible Vials 0-43-609",
         price=Decimal("13.59"),
-        condition=None,
-        sold_by='Amazon EU S.a.r.L.',
+        sold_by="Amazon EU S.a.r.L.",
     )
     assert order.items == [item]
+
 
 def test_amazon_parsing3():
     text = (Path(__file__).parent / "amazon_dispatched3.txt").read_text()
-    order = SimpleOrderParser.parse_amazon_text(text, "dispatched", None)
+    order = parse("Amazon", text)
     assert order
     assert order.order_id == "202-0000000-0000003"
     item = Item(
-        name='kwmobile 5x RJ45 Network Socket (1 Port) Kit - Shielded Surface Mounted Single Wall Socket with CAT6A Ethernet LAN Cable Port and 5x Keystone Module',
+        quantity=1,
+        name="kwmobile 5x RJ45 Network Socket (1 Port) Kit - Shielded Surface Mounted Single Wall Socket with CAT6A Ethernet LAN Cable Port and 5x Keystone Module",
         price=Decimal("13.99"),
-        condition=None,
-        sold_by='KW-Commerce',
+        sold_by="KW-Commerce",
     )
     assert order.items == [item]
-    assert order.payments == [("Gift card", Decimal("2.00")), ("Amex", Decimal("11.99"))]
+    assert order.payments == {"Gift card": Decimal("2.00"), "Amex": Decimal("11.99")}
+
 
 def test_screwfix_parsing1():
     text = (Path(__file__).parent / "screwfix1.txt").read_text()
-    order = SimpleOrderParser.parse_screwfix_text(text, None)
+    order = parse("screwfix", text)
     assert order
     assert order.order_id == "A10000000001"
     item = Item(
-        name='Stormguard Extra Thick Weatherstrip White 3.5m 2 Pack',
+        quantity=1,
+        name="Stormguard Extra Thick Weatherstrip White 3.5m 2 Pack",
         price=Decimal("6.99"),
-        condition=None,
         sold_by=None,
     )
     assert order.items == [item]
 
+
 def test_screwfix_parsing2():
     text = (Path(__file__).parent / "screwfix2.txt").read_text()
-    order = SimpleOrderParser.parse_screwfix_text(text, None)
+    order = parse("screwfix", text)
     assert order
     assert order.order_id == "A10000000002"
     item1 = Item(
-        name='Wago Junction Box',
+        quantity=1,
+        name="Wago Junction Box",
         price=Decimal("3.61"),
-        condition=None,
         sold_by=None,
     )
     item2 = Item(
-        name='Wago Multi-Purpose Junction Box',
+        quantity=1,
+        name="Wago Multi-Purpose Junction Box",
         price=Decimal("2.33"),
-        condition=None,
         sold_by=None,
     )
     item3 = Item(
-        name='Prysmian 6242Y Grey 1mm² Twin & Earth Cable 25m Coil',
+        quantity=1,
+        name="Prysmian 6242Y Grey 1mm² Twin & Earth Cable 25m Coil",
         price=Decimal("15.53"),
-        condition=None,
         sold_by=None,
     )
     item4 = Item(
-        name='2 x Diall Loft Storage Stilts 210mm 12 Pack',
+        quantity=2,
+        name="Diall Loft Storage Stilts 210mm 12 Pack",
         price=Decimal("42.98"),
-        condition=None,
         sold_by=None,
     )
-    
+
     assert order.items == [item1, item2, item3, item4]
+
 
 def test_screwfix_parsing3():
     text = (Path(__file__).parent / "screwfix3.txt").read_text()
-    order = SimpleOrderParser.parse_screwfix_text(text, None)
+    order = parse("screwfix", text)
     assert order
     assert order.order_id == "A9000000003"
-    item = Item(name='Brenton Gate Bolt Black 129mm', price=Decimal("2.96"), condition=None, sold_by=None)
+    item = Item(
+        quantity=1,
+        name="Brenton Gate Bolt Black 129mm",
+        price=Decimal("2.96"),
+        sold_by=None,
+    )
     assert order.items[0] == item
+
 
 def test_screwfix_parsing4():
     text = (Path(__file__).parent / "screwfix4.txt").read_text()
-    order = SimpleOrderParser.parse_screwfix_text(text, None)
+    order = parse("screwfix", text)
     assert order
     assert order.order_id == "A9000000004"
-    item1 = Item(name='Extra Wide Carpet Cover Door Strip Gold Effect 0.9m x 61mm', price=Decimal("6.29"), condition=None, sold_by=None)
-    item2 = Item(name='Carpet Cover Door Strip Gold Effect 0.9m x 36mm', price=Decimal("5.49"), condition=None, sold_by=None)
+    item1 = Item(
+        quantity=1,
+        name="Extra Wide Carpet Cover Door Strip Gold Effect 0.9m x 61mm",
+        price=Decimal("6.29"),
+        sold_by=None,
+    )
+    item2 = Item(
+        quantity=1,
+        name="Carpet Cover Door Strip Gold Effect 0.9m x 36mm",
+        price=Decimal("5.49"),
+        sold_by=None,
+    )
     assert order.items == [item1, item2]
+
 
 def test_screwfix_parsing5():
     text = (Path(__file__).parent / "screwfix5.txt").read_text()
-    order = SimpleOrderParser.parse_screwfix_text(text, None)
+    order = parse("screwfix", text)
     assert order
     assert order.order_id == "A7000000005"
-    item = Item(name='Swirl Bathroom Basin Tap Reviver Kit', price=Decimal("11.98"), condition=None, sold_by=None)
+    item = Item(
+        quantity=1,
+        name="Swirl Bathroom Basin Tap Reviver Kit",
+        price=Decimal("11.98"),
+        sold_by=None,
+    )
+    assert order.items == [item]
+
+
+def test_ebay_parsing1():
+    text = (Path(__file__).parent / "ebay.txt").read_text()
+    order = parse("ebay", text)
+    assert order
+    assert order.order_id == "04-00000-00001"
+    item = Item(
+        quantity=10,
+        name="WAGO 221-2411 Slim Inline Reusable Electrical Wire Block Cable Connector Compact",
+        price=Decimal("5.25"),
+        sold_by="exampleseller",
+    )
     assert order.items == [item]
