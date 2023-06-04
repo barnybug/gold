@@ -396,7 +396,7 @@ class _OAuthManager:
         self.state["access_token"] = data["access_token"]
         self.state["access_token_expiry_time"] = int(time.time()) + data["expires_in"]
         self.state["refresh_token"] = data["refresh_token"]
-        self.logger.info("Successfully granted access token.")
+        self.logger.debug("Successfully granted access token.")
 
     def _request_code(self) -> str:
         """Get the code to redeem access token with regular OAuth flow."""
