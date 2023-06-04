@@ -56,7 +56,7 @@ class Account:
         return sum((node.total for node in self.walk()), Position())
 
 
-def build_account_tree(tx: db.Transaction):
+def build_account_tree(tx: db.Transaction, closed: bool):
     # sum totals
     tx.execute(
         "SELECT account_id, currency, SUM(amount) AS total FROM postings GROUP BY account_id, currency"
@@ -69,7 +69,8 @@ def build_account_tree(tx: db.Transaction):
     }
 
     accounts = tx.query(models.Account).order_by("name")
-    accounts = accounts.filter(db.eq("closed", None))
+    if not closed:
+        accounts = accounts.filter(db.eq("closed", None))
     root = Account("", {}, None)
     for account in accounts:
         n = account.name
@@ -113,10 +114,11 @@ class AccountsTree(Static):
                 for _ in range(a - b):
                     tree_node.add("", expand=account is root_account)
                     # expand first level initially
-            elif b < a:  # remove nodes
+            elif a < b:  # remove nodes
                 # Tree doesn't support remove
                 raise AccountsTree.RebuildTree()
 
+            assert len(account.children) == len(tree_node.children)
             for name, child_node in itertools.zip_longest(
                 account.children, tree_node.children
             ):
@@ -201,9 +203,12 @@ class MainScreen(Screen):
         ("e", "edit_transaction", "Edit transaction"),
         ("m", "push_screen('accounts')", "Accounts screen"),
         ("/", "search", "Search"),
+        ("x", "toggle_closed", "Toggle closed accounts"),
         ("escape", "escape", "Clear filters"),
     ]
     AUTO_FOCUS = "#postings"
+
+    show_closed = reactive(False)
 
     def __init__(self, cfg: config.Config, conn: db.Connection, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -279,7 +284,7 @@ class MainScreen(Screen):
 
     def load_account_tree(self):
         with self.conn.begin() as tx:
-            self.root_account = build_account_tree(tx)
+            self.root_account = build_account_tree(tx, self.show_closed)
             tree = self.query_one(AccountsTree)
             tree.root_account = self.root_account
 
@@ -362,6 +367,10 @@ class MainScreen(Screen):
                 id="delete_transaction",
             )
         )
+
+    def action_toggle_closed(self) -> None:
+        self.show_closed = not self.show_closed
+        self.load_account_tree()
 
     def on_dialog_confirm(self, event: dialog.Dialog.Confirm):
         if event.dialog.id == "delete_transaction":
