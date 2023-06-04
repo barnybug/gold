@@ -1,6 +1,7 @@
 import itertools
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import joblib
 
@@ -42,7 +43,7 @@ class BaseModel:
             return None
         ret.save_model(path)
         return ret
-    
+
     @classmethod
     def create_model(cls):
         pre = ColumnTransformer(
@@ -53,12 +54,6 @@ class BaseModel:
         )
         svc = LinearSVC()
         return make_pipeline(pre, svc)
-
-    def _features(self, posting: models.Posting):
-        text = " ".join([posting.payee or "", posting.description or ""])
-        signed = posting.amount.is_signed()
-        row = [text, signed]
-        return row
 
     def train(self, tx) -> bool:
         print("Training classifier...", end="", flush=True)
@@ -77,18 +72,26 @@ class BaseModel:
         self.model.fit(rows, ys)
         print("done")
         return True
-    
+
     def predict(self, posting: models.Posting):
         row = self._features(posting)
-        (accounts,) = self.model.predict([row])
-        accounts = [int(a) for a in accounts.split(" ")]
-        return accounts
+        y = self.model.predict([row])
+        return self._decode_y(y)
 
     def save_model(self, path):
         joblib.dump(self.model, path)
 
+    def _features(self, posting: models.Posting):
+        text = " ".join([posting.payee or "", posting.description or ""])
+        signed = posting.amount.is_signed()
+        row = [text, signed]
+        return row
+
     def _rows(self, postings):
         return []
+
+    def _decode_y(self, y) -> Any:
+        return None
 
 
 class Model(BaseModel):
@@ -102,6 +105,9 @@ class Model(BaseModel):
             )
             yield row, accounts
 
+    def _decode_y(self, y):
+        return [int(account_id) for account_id in y[0].split(" ")]
+
 
 class Plugin:
     def __init__(self, cfg: config.Config):
@@ -114,7 +120,7 @@ class Plugin:
         postings: list[models.Posting],
         others_list: list[list[models.Posting]],
     ):
-        if len(postings) > 1:  # TODO: for > 1
+        if len(postings) > 1:
             return
         posting = postings[0]
 
