@@ -50,6 +50,9 @@ class Model(ml.BaseModel):
             row = self._features(posting)
             yield row, str(posting.account_id)
 
+    def _decode_y(self, y):
+        return int(y[0])
+
 
 class OpenAIOrderParser:
     def __init__(self) -> None:
@@ -261,10 +264,11 @@ class Importer:
         total_stats = utils.ImportStats()
 
         path = Path(cfg.source).expanduser()
-        self.logger.info("Importing '%s'...", path)
+        self.logger.info("Importing '%s'", path)
         with conn.begin() as tx:
             stats = await self.process(tx, Path(path), cfg)
         total_stats = stats
+        self.logger.info(str(stats))
         return total_stats
 
     async def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
@@ -335,7 +339,7 @@ class Importer:
                 self.logger.exception("Failed to parse: %r (%s)", subject, ex)
 
         # archive messages
-        if icfg.archive and icfg.account:
+        if processed_keys and icfg.archive and icfg.account:
             name = f"{datetime.datetime.now():%Y}.mbox"
             archive_path = self.cfg.documents / icfg.account.replace(":", "/") / name
             archive_path.parent.mkdir(parents=True, exist_ok=True)
