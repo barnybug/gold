@@ -281,7 +281,7 @@ class Importer:
             if model is None:
                 return "Expenses:FIXME"
             account_ids = model.predict(posting)
-            account = tx.query(models.Account).lookup(id=account_ids[0])
+            account = tx.query(models.Account).lookup(id=account_ids)
             self.logger.info("predicted: %s for %s", account.name, posting)
             return account.name
 
@@ -303,7 +303,8 @@ class Importer:
     async def get_orders(self, path: Path, icfg: config.Importer):
         mbox = mailbox.mbox(path)
         processed_keys = []
-        parser = SimpleOrderParser()
+        # parser = SimpleOrderParser()
+        parser = OpenAIOrderParser()
         for key, message in mbox.iteritems():
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
@@ -322,9 +323,9 @@ class Importer:
             try:
                 if part := text_by_type.get("text/plain"):
                     text = part
-                elif html := text_by_type.get("text/html"):
+                elif raw := text_by_type.get("text/html"):
                     text = html.HTMLFilter.convert_html_to_text(
-                        html, ignore_classes=[""]
+                        raw, ignore_classes=[""]
                     )
                 else:
                     raise ParseError("No plain or html text parts")

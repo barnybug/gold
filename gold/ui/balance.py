@@ -7,8 +7,9 @@ from typing import Optional
 
 from textual.app import ComposeResult
 from textual.coordinate import Coordinate
-from textual.screen import ModalScreen, Screen
+from textual.screen import Screen
 from textual.message import Message
+from textual.validation import Length, Number
 from textual.widgets import (
     Button,
     DataTable,
@@ -66,10 +67,10 @@ class PostingEditor(Screen):
 
             yield Label("Date")
             yield Input(
-                self.posting.timestamp.strftime(FORMAT), id="date", classes="two"
+                utils.format_timestamp(self.posting.timestamp), id="date", classes="two", validators=utils.TimestampValidator(False),
             )
             yield Label("Account")
-            input = Input(self.account.name if self.account else "", id="account")
+            input = Input(self.account.name if self.account else "", id="account", validators=Length(1))
             items = [DropdownItem(account.name) for account in accounts]
             yield AutoComplete(input, Dropdown(items=items), classes="two")
             yield Label("Payee")
@@ -77,12 +78,12 @@ class PostingEditor(Screen):
             yield Label("Description")
             yield Input(self.posting.description, id="description", classes="two")
             yield Label("Amount")
-            yield Input(str(self.posting.amount), id="amount")
-            yield Input(self.posting.currency, id="currency", classes="currency")
+            yield Input(str(self.posting.amount), id="amount", validators=Number())
+            yield Input(self.posting.currency, id="currency", classes="currency", validators=utils.CurrencyValidator())
             yield Label("Cost")
-            yield Input(str(self.posting.cost_amount), id="cost_amount")
+            yield Input(str(self.posting.cost_amount), id="cost_amount", validators=Number())
             yield Input(
-                self.posting.cost_currency, id="cost_currency", classes="currency"
+                self.posting.cost_currency, id="cost_currency", classes="currency", validators=utils.CurrencyValidator()
             )
 
     def on_input_changed(self, event: Input.Changed):
@@ -105,16 +106,16 @@ class PostingEditor(Screen):
         if event.input.id == "account":
             # AutoComplete uses this event to select an item, but cannot determine if it was open at the time or not
             return
-        if self.validate():
+
+        invalid = bool(self.query(".-invalid"))
+        if not invalid:
             self.action_submitted()
 
     def _posting(self):
         amount = Decimal(self.query_one("#amount", Input).value)
         currency = self.query_one("#currency", Input).value
-        utils.validate_currency(currency)
         cost_amount = Decimal(self.query_one("#cost_amount", Input).value)
         cost_currency = self.query_one("#cost_currency", Input).value
-        utils.validate_currency(cost_currency)
         timestamp = utils.parse_timestamp(self.query_one("#date", Input).value)
         posting = models.Posting(
             id=self.posting.id,
@@ -131,21 +132,11 @@ class PostingEditor(Screen):
         )
         return posting
 
-    def validate(self):
-        try:
-            self._posting()
-        except (ValueError, DecimalException):
-            return False
-        return True
-
     def action_submitted(self):
         self.app.pop_screen()
         # Post submitted to calling screen
         posting = self._posting()
         self.app.screen.post_message(self.Submitted(posting))
-
-
-FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class TransactionScreen(Screen):
@@ -228,8 +219,16 @@ class TransactionScreen(Screen):
 
     def on_posting_editor_submitted(self, event: PostingEditor.Submitted):
         table = self.query_one(BalancingTable)
-        postings = table.postings[:]
-        postings[table.cursor_row] = event.posting
+        original = table.postings[table.cursor_row]
+        postings = [
+            event.posting
+            if i == table.cursor_row
+            else p._replace(timestamp=event.posting.timestamp)
+            if original.timestamp == p.timestamp
+            # update matching timestamps
+            else p
+            for i, p in enumerate(table.postings)
+        ]
         self.watch_postings(postings)
 
     def action_add_row(self):

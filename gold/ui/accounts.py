@@ -4,6 +4,7 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container
 from textual.message import Message
+from textual.validation import Length
 from textual.widgets import (
     Button,
     Checkbox,
@@ -184,18 +185,39 @@ class EditAccountScreen(ModalScreen):
             yield Label(self.title, id="title")
             with Container(id="grid"):
                 yield Label("Name")
-                yield Input(name, placeholder="Name", id="name")
+                yield Input(
+                    name,
+                    placeholder="Name",
+                    id="name",
+                    validators=[Length(1)]
+                )
                 yield Label("Open date")
-                yield Input(opened, placeholder="Open date", id="opened")
+                yield Input(
+                    opened,
+                    placeholder="Open date",
+                    id="opened",
+                    validators=[
+                        utils.timestamp_validator(True),
+                    ],
+                )
                 yield Label("Close date")
-                yield Input(closed, placeholder="Close date", id="closed")
+                yield Input(
+                    closed,
+                    placeholder="Close date",
+                    id="closed",
+                    validators=[
+                        utils.timestamp_validator(True),
+                    ],
+                )
             with Container(id="buttons"):
-                yield Button(self.title.split()[0], variant="success", id="ok")
+                yield Button(self.title.split()[0], variant="success", id="ok", disabled=True)
                 yield Button("Cancel", id="cancel")
+
+    def on_input_changed(self, event: Input.Changed):
+        self.query_one("#ok").disabled = bool(self.query(".-invalid"))
 
     def on_button_pressed(self, event: Button.Pressed):
         if event.button.id == "ok":
-            # TODO validation
             name = self.query_one("#name", Input)
             opened = self.query_one("#opened", Input)
             closed = self.query_one("#closed", Input)

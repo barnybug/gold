@@ -4,6 +4,7 @@ from decimal import Decimal
 import hashlib
 from pathlib import Path
 import re
+from textual.validation import Function, ValidationResult, Validator
 from typing import Optional
 
 from . import db
@@ -122,10 +123,39 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
     raise ValueError("Unparseable timestamp: %r" % s)
 
 
+class TimestampValidator(Validator):
+    def __init__(self, allow_empty: bool) -> None:
+        self.allow_empty = allow_empty
+        super().__init__()
+
+    def validate(self, value: str) -> ValidationResult:
+        if self.allow_empty and value == "":
+            return self.success()
+        try:
+            parse_timestamp(value)
+            return self.success()
+        except ValueError:
+            return self.failure()
+
+
+def timestamp_validator(allow_empty: bool):
+    def validate_timestamp(s: str) -> bool:
+        if allow_empty and s == "":
+            return True
+        try:
+            parse_timestamp(s)
+            return True
+        except ValueError:
+            return False
+
+
+    return Function(validate_timestamp)
+
 def format_timestamp(d: datetime | None) -> str:
     if d is None:
         return ""
-    print(d, d.astimezone(None))
+    if d.hour == 0 and d.minute == 0 and d.second == 0:
+        return d.astimezone(None).strftime("%Y-%m-%d")
     return d.astimezone(None).strftime("%Y-%m-%d %H:%M:%S")
 
 
@@ -133,6 +163,12 @@ def validate_currency(currency: str):
     if not re.match(r"[A-Z][A-Z0-9]{2,}$", currency):
         raise ValueError("invalid currency")
 
+
+class CurrencyValidator(Validator):
+    def validate(self, value: str) -> ValidationResult:
+        if re.match(r"[A-Z][A-Z0-9]{2,}$", value):
+            return self.success()
+        return self.failure("Invalid currency")
 
 @dataclass
 class ImportStats:

@@ -37,8 +37,8 @@ class LogsScreen(Screen, logging.Handler):
         logging.INFO: "blue",
         logging.ERROR: "red",
         logging.DEBUG: "grey53",
-        logging.WARNING: "pink",
-        logging.CRITICAL: "pink",
+        logging.WARNING: "yellow",
+        logging.CRITICAL: "bright_red",
     }
 
     def emit(self, record: logging.LogRecord) -> None:

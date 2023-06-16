@@ -241,13 +241,25 @@ class Source:
                 config_account.setdefault("enabled", True)
                 # TODO: UI prompt
                 if "account" not in config_account:
-                    config_account["account"] = input(
-                        f"Account for '{account['display_name']}': "
-                    )
+                    # config_account["account"] = input(
+                    #     f"Account for '{account['display_name']}': "
+                    # )
+                    config_account["account"] = "Liabilities:Amex:CreditCard"
                 config_account.setdefault("from", int(time.time()) - 86400 * 90)
 
         self._save_state()
 
+    def _time_range_params(self, account: dict[str, Any]):
+        # After the initial setup window, you can only request last 90 days transactions.
+        now = time.time()
+        cutoff = now - 86400 * 90
+        if account["from"] < cutoff:
+            account["from"] = cutoff
+        return {
+            "from": format_iso_datetime(account["from"]),
+            "to": format_iso_datetime(now),
+        }
+    
     async def _fetch_transactions(
         self, account_id: str, account: dict[str, Any], typ: str, is_pending: bool
     ) -> list[Transaction]:
@@ -258,10 +270,7 @@ class Source:
             r = await client.get(
                 url,
                 headers=await self._auth_headers(),
-                params={
-                    "from": format_iso_datetime(account["from"]),
-                    "to": format_iso_datetime(time.time()),
-                },
+                params=self._time_range_params(account),
             )
         if r.status_code != httpx.codes.OK:
             logging.error("Error fetching transactions: %s", r.text)
@@ -283,7 +292,7 @@ class Source:
         if len(transactions) != count:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
-
+    
     async def _fetch_balance(
         self, account_id: str, account: dict[str, Any], typ: str
     ) -> Balance:
@@ -295,10 +304,7 @@ class Source:
             r = await client.get(
                 url,
                 headers=await self._auth_headers(),
-                params={
-                    "from": format_iso_datetime(account["from"]),
-                    "to": format_iso_datetime(time.time()),
-                },
+                params=self._time_range_params(account),
             )
         if r.status_code != httpx.codes.OK:
             self.logger.error("Error fetching balance: %s", r.text)
@@ -386,10 +392,10 @@ class _OAuthManager:
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.post("https://auth.truelayer.com/connect/token", data=req)
         if r.status_code != httpx.codes.OK:
-            if r.status_code == httpx.codes.UNAUTHORIZED:
-                self.logger.warning(
-                    f"Failed to grant access token: server returns " f"{r.status_code}"
-                )
+            self.logger.warning(
+                f'Failed to grant access token: server returns {r.status_code}:\n"{r.text}"'
+            )
+            if r.status_code == httpx.codes.UNAUTHORIZED or (r.status_code == httpx.codes.BAD_REQUEST and r.json().get("error") == "invalid_grant"):
                 return
             r.raise_for_status()
         data = r.json()

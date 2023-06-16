@@ -7,27 +7,30 @@ from gold import db
 from gold import utils
 
 
+
 async def check_all(conn: db.Connection, cfg: config.Config):
     total_stats = utils.ImportStats()
     awaitables = []
-    for icfg in cfg.importers:
-        mod = __import__("gold.importers.%s" % icfg.module, fromlist=["gold.importers"])
-        importer = mod.create(cfg)
+
+    async def call_importer(importer, icfg):
         try:
             result = importer.run(conn, icfg)
             if inspect.isawaitable(result):
-                awaitables.append(result)
-            else:
-                total_stats += result
+                return await result
+            return result
         except Exception:
-            logging.exception("%s import failed", icfg.module)
+            logging.exception("%s (%s) import failed", icfg.module, icfg.source)
+        return None
+
+    for icfg in cfg.importers:
+        mod = __import__("gold.importers.%s" % icfg.module, fromlist=["gold.importers"])
+        importer = mod.create(cfg)
+        awaitable = call_importer(importer, icfg)
+        awaitables.append(awaitable)
 
     results = await asyncio.gather(*awaitables, return_exceptions=True)
-    failures = [r for r in results if isinstance(r, Exception)]
-    stats = [r for r in results if not isinstance(r, Exception)]
-    for stat in stats:
-        total_stats += stat
-    for failure in failures:
-        logging.exception("%s imported failed", failure)
+    for r in results:
+        if r is not None:
+            total_stats += r
 
     return total_stats
