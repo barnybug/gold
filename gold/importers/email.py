@@ -228,7 +228,8 @@ class SimpleOrderParser:
     @staticmethod
     def parse_ebay_text(text, date):
         parse = re.search(
-            r"View order details\n(?:[^\n]+\n){2}([^\n]+).*?Total: (\S+).*?Order number: ([-\d]+).*?Your seller:\n(\w+).*?Postage\n([^\n]+)",
+            r"View order details\n(?:[^\n]+\n){2}([^\n]+).*?Total: (\S+).*?Order number: ([-\d]+).*?"
+            r"Your seller:\n(\w+).*?Postage\n([^\n]+)",
             text,
             re.DOTALL,
         )

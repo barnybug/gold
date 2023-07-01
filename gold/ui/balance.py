@@ -1,8 +1,7 @@
 from datetime import datetime
 from dataclasses import dataclass
-from decimal import Decimal, DecimalException
+from decimal import Decimal
 import logging
-from multiprocessing import Value
 from typing import Optional
 
 from textual.app import ComposeResult
@@ -67,7 +66,8 @@ class PostingEditor(Screen):
 
             yield Label("Date")
             yield Input(
-                utils.format_timestamp(self.posting.timestamp), id="date", classes="two", validators=utils.TimestampValidator(False),
+                utils.format_timestamp(self.posting.timestamp), id="date", classes="two",
+                validators=utils.TimestampValidator(False),
             )
             yield Label("Account")
             input = Input(self.account.name if self.account else "", id="account", validators=Length(1))

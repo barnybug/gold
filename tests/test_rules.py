@@ -100,6 +100,6 @@ def test_speed():
     ]
     t1 = time.time()
     for posting in postings:
-        result = apply(rules, posting, "Assets:Monzo:Joint")
+        apply(rules, posting, "Assets:Monzo:Joint")
     t2 = time.time()
     print("%.2fms" % ((t2 - t1) * 1000))

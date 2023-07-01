@@ -378,7 +378,8 @@ CREATE TABLE IF NOT EXISTS assertions (
 );
 
 CREATE VIEW IF NOT EXISTS pa AS
-  SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.cost_amount, p.cost_currency, p.transaction_id, a.name as account_name
+  SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.cost_amount, p.cost_currency,
+  p.transaction_id, a.name as account_name
     FROM postings p
     JOIN accounts a
   ON p.account_id=a.id;

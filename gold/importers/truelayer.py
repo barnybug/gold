@@ -203,7 +203,7 @@ class Source:
 
         total = len(entries)
         entries = data.dedup_entries(tx, entries)
-        self.logger.info(f"%d new/%d entries", len(entries), total)
+        self.logger.info("%d new/%d entries", len(entries), total)
         if not entries:
             return utils.ImportStats()
 
@@ -395,7 +395,8 @@ class _OAuthManager:
             self.logger.warning(
                 f'Failed to grant access token: server returns {r.status_code}:\n"{r.text}"'
             )
-            if r.status_code == httpx.codes.UNAUTHORIZED or (r.status_code == httpx.codes.BAD_REQUEST and r.json().get("error") == "invalid_grant"):
+            if r.status_code == httpx.codes.UNAUTHORIZED or (r.status_code == httpx.codes.BAD_REQUEST
+                                                             and r.json().get("error") == "invalid_grant"):
                 return
             r.raise_for_status()
         data = r.json()
