@@ -13,7 +13,9 @@ from pydantic import BaseModel
 
 
 import dateutil.parser
-import openai, openai.error
+import openai
+import openai.error
+from rich.pretty import pretty_repr
 
 from . import html
 from .. import config
@@ -30,6 +32,9 @@ class Item(BaseModel):
     price: Decimal
     sold_by: str | None
 
+class Payment(BaseModel):
+    method: str
+    amount: Decimal
 
 class Order(BaseModel):
     payee: str
@@ -37,7 +42,7 @@ class Order(BaseModel):
     date: datetime.datetime
     items: list[Item]
     total: Decimal
-    payments: dict[str, Decimal] | None
+    payments: list[Payment] | None
 
 
 class ParseError(Exception):
@@ -55,6 +60,12 @@ class Model(ml.BaseModel):
 
 
 class OpenAIOrderParser:
+    function = {
+        "name": "order_extract",
+        "description": "Extracts order information from emails",
+        "parameters": Order.schema(),
+    }
+
     def __init__(self) -> None:
         self.api_key = os.environ["OPENAI_API_KEY"]
 
@@ -62,14 +73,16 @@ class OpenAIOrderParser:
         for i in range(10):
             try:
                 return await openai.ChatCompletion.acreate(
-                    model="gpt-3.5-turbo",
+                    model="gpt-3.5-turbo-0613",
                     messages=[{"role": "user", "content": prompt}],
+                    functions=[self.function],
+                    function_call="auto",
                     temperature=0,
                 )
             except openai.error.RateLimitError:
                 if i == 9:
                     raise
-                await asyncio.sleep(20)
+                await asyncio.sleep(2**i)
 
         raise
 
@@ -79,26 +92,15 @@ class OpenAIOrderParser:
         logger = logging.getLogger("openai")
         text = text.replace("```", "").strip()
         prompt = f"""
-From an order email inside triple backticks, extract:
-- order_id (string)
-- items (list broken down by quantity (integer), name (string), sold_by (string) and price (decimal))
-- total (decimal)
-- payments (dict of payment method (string): amount (decimal))
+Extract the order from the following email.
 
-Return as JSON only.
-```
+Email:
 {text}
-```
-The JSON object:"""
-        if "screwfix" in from_address:
-            prompt = prompt.replace(", sold_by (string)", "")
-            prompt = prompt.replace(
-                "- payments (dict of payment method (string): amount (decimal))\n", ""
-            )
+"""
         response = await self.call(prompt)
-        output = response.choices[0].message["content"]
-        output = json.loads(output)
-        logger.debug("Response: %s", output)
+        message = response.choices[0].message
+        output = json.loads(message["function_call"]["arguments"])
+        logger.info("Response: %s", pretty_repr(output))
         output["payee"] = payee(from_address)
         output["date"] = date
         order = Order.parse_obj(output)
@@ -129,7 +131,7 @@ class SimpleOrderParser:
     @staticmethod
     def parse_amazon_text(text, date):
         items = []
-        payments = {}
+        payments = []
 
         if "Dispatch Confirmation" in text:
             # Order dispatched email
@@ -144,7 +146,7 @@ class SimpleOrderParser:
             total, _ = utils.parse_value(total, "GBP")
 
             matches = [m for m in re.findall(r"Paid by ([^:]+): (\S+)", payment_text)]
-            payments = {a: utils.parse_value(b, "GBP")[0] for a, b in matches}
+            payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
 
             for m in re.finditer(
                 r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text
@@ -243,7 +245,7 @@ class SimpleOrderParser:
             pass  # TODO
 
         matches = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
-        payments = {a: utils.parse_value(b, "GBP")[0] for a, b in matches}
+        payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
 
         return Order(
             payee="eBay",
@@ -360,7 +362,7 @@ class Importer:
 def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
     item_total = sum(item.price for item in order.items)
     if order.payments:
-        payments_total = sum(p for p in order.payments.values())
+        payments_total = sum(p.amount for p in order.payments)
         if order.total != payments_total:
             logging.warning(
                 "Order: %s - payments does not equal total: %s != %s",
@@ -370,7 +372,7 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
             )
         payments = order.payments
     else:
-        payments = {}
+        payments = []
 
     timestamp = order.date.astimezone(None).replace(tzinfo=None, microsecond=0)
     postings = [
@@ -420,7 +422,8 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
         )
         entries.append(data.AddPostingEntry(posting, account, transaction))
 
-    if "Gift Card" in payments:
+    gift_card = next(iter(p for p in payments if p.method == "Gift Card"), None)
+    if gift_card:
         posting = models.Posting(
             id=None,
             key=data.hash_key(f"{order.payee}/{order.order_id}/Gift Card"),
@@ -428,9 +431,9 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
             account_id=None,
             payee="Amazon",
             description="Gift Card",
-            amount=-payments["Gift Card"],
+            amount=-gift_card.amount,
             currency="GBP",
-            cost_amount=-payments["Gift Card"],
+            cost_amount=-gift_card.amount,
             cost_currency="GBP",
             transaction_id=None,
             source_id=None,
