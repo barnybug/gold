@@ -197,7 +197,7 @@ class EditAccountScreen(ModalScreen):
                     placeholder="Open date",
                     id="opened",
                     validators=[
-                        utils.timestamp_validator(True),
+                        utils.TimestampValidator(True),
                     ],
                 )
                 yield Label("Close date")
@@ -206,7 +206,7 @@ class EditAccountScreen(ModalScreen):
                     placeholder="Close date",
                     id="closed",
                     validators=[
-                        utils.timestamp_validator(True),
+                        utils.TimestampValidator(True),
                     ],
                 )
             with Container(id="buttons"):
