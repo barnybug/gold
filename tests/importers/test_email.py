@@ -3,7 +3,7 @@ import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from gold.importers.email import SimpleOrderParser, OpenAIOrderParser, Item
+from gold.importers.email import OpenAIOrderParser, Item
 
 
 def parse(from_address, text):
@@ -36,7 +36,8 @@ def test_amazon_parsing2():
     assert order.order_id == "202-0000000-0000002"
     item = Item(
         quantity=1,
-        name="STANLEY FATMAX XTREME Torpedo Level Heavy Duty Aluminium Body and Magnetic Base Including 3 Reversible Vials 0-43-609",
+        name="STANLEY FATMAX XTREME Torpedo Level Heavy Duty Aluminium Body and Magnetic Base Including 3 Reversible "
+        "Vials 0-43-609",
         price=Decimal("13.59"),
         sold_by="Amazon EU S.a.r.L.",
     )
@@ -50,7 +51,8 @@ def test_amazon_parsing3():
     assert order.order_id == "202-0000000-0000003"
     item = Item(
         quantity=1,
-        name="kwmobile 5x RJ45 Network Socket (1 Port) Kit - Shielded Surface Mounted Single Wall Socket with CAT6A Ethernet LAN Cable Port and 5x Keystone Module",
+        name="kwmobile 5x RJ45 Network Socket (1 Port) Kit - Shielded Surface Mounted Single Wall Socket with CAT6A "
+        "Ethernet LAN Cable Port and 5x Keystone Module",
         price=Decimal("13.99"),
         sold_by="KW-Commerce",
     )

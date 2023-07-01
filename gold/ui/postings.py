@@ -1,5 +1,3 @@
-import itertools
-from typing import Iterable
 from rich.text import Text
 from textual.coordinate import Coordinate
 from textual.widgets import (

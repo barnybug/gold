@@ -4,7 +4,7 @@ from decimal import Decimal
 import hashlib
 from pathlib import Path
 import re
-from textual.validation import Function, ValidationResult, Validator
+from textual.validation import ValidationResult, Validator
 from typing import Optional
 
 from . import db
