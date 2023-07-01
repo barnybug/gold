@@ -138,19 +138,6 @@ class TimestampValidator(Validator):
             return self.failure()
 
 
-def timestamp_validator(allow_empty: bool):
-    def validate_timestamp(s: str) -> bool:
-        if allow_empty and s == "":
-            return True
-        try:
-            parse_timestamp(s)
-            return True
-        except ValueError:
-            return False
-
-
-    return Function(validate_timestamp)
-
 def format_timestamp(d: datetime | None) -> str:
     if d is None:
         return ""
