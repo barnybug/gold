@@ -13,6 +13,7 @@ from textual.widgets import (
 
 class LogsScreen(Screen, logging.Handler):
     BINDINGS = [
+        ("d", "toggle_debug", "Toggle debug"),
         ("l", "app.pop_screen", "Hide logs"),
         ("escape", "app.pop_screen", "Close"),
     ]
@@ -21,6 +22,7 @@ class LogsScreen(Screen, logging.Handler):
         super().__init__()
         logging.Handler.__init__(self)
         self.formatter = logging.Formatter("%(message)s")
+        self.display_level = logging.INFO
         self.messages = []
 
     def compose(self) -> ComposeResult:
@@ -29,9 +31,14 @@ class LogsScreen(Screen, logging.Handler):
         yield Footer()
 
     def on_mount(self):
+        self.render_messages()
+
+    def render_messages(self):
         text_log = self.query_one(TextLog)
-        for text in self.messages:
-            text_log.write(text)
+        text_log.clear()
+        for level, text in self.messages:
+            if level >= self.display_level:
+                text_log.write(text)
 
     LEVEL_COLOUR = {
         logging.INFO: "blue",
@@ -41,9 +48,16 @@ class LogsScreen(Screen, logging.Handler):
         logging.CRITICAL: "bright_red",
     }
 
+    def action_toggle_debug(self) -> None:
+        if self.display_level == logging.INFO:
+            self.display_level = logging.DEBUG
+        else:
+            self.display_level = logging.INFO
+
+        self.render_messages()
+
     def emit(self, record: logging.LogRecord) -> None:
         """Invoked by logging."""
-
         text = Text.assemble(
             (record.levelname, self.LEVEL_COLOUR[record.levelno]),
             " ",
@@ -51,9 +65,14 @@ class LogsScreen(Screen, logging.Handler):
             " ",
             self.format(record),
         )
+        # preserve for later
+        self.messages.append((record.levelno, text))
+
+        if record.levelno < self.display_level:
+            return
+
         try:
             text_log = self.query_one(TextLog)
             text_log.write(text)
         except NoMatches:
-            # preserve for later
-            self.messages.append(text)
+            pass

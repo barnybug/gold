@@ -423,7 +423,7 @@ def configure_logging():
     logging.basicConfig(
         datefmt="[%X]",
         format="[blue]%(name)s[/] %(message)s",
-        level=logging.INFO,
+        level=logging.DEBUG,
         handlers=[textual_handler, logs_screen],
     )
 
