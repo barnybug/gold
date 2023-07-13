@@ -433,6 +433,7 @@ class GoldApp(App):
 
     BINDINGS = [
         ("l", "app.push_screen('logs')", "Show logs"),
+        ("r", "imports", "Run imports"),
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
@@ -448,13 +449,14 @@ class GoldApp(App):
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
-        self.run_worker(self.imports(), name="imports", exit_on_error=False)
+        self.run_worker(
+            self.action_imports(force=False), name="imports", exit_on_error=False
+        )
         return super().compose()
 
-    async def imports(self):
-        # TODO: scheduling
-        self.sub_title = "Checking imports"
-        stats = await importers.check_all(self.conn, self.cfg)
+    async def action_imports(self, force=True):
+        self.sub_title = "Checking imports…"
+        stats = await importers.check_all(self.conn, self.cfg, force=force)
         self.sub_title = str(stats)
 
     def action_quit(self) -> None:

@@ -191,7 +191,7 @@ class Importer:
 
         for account_name, bs in balances.items():
             newest = max(timestamp for timestamp, _, _ in bs)
-            if bs[0][0] == newest: # reverse ordered statement
+            if bs[0][0] == newest:  # reverse ordered statement
                 timestamp, amount, currency = bs[0]
             else:
                 bs.sort()
@@ -241,7 +241,7 @@ class Importer:
     ):
         return [data.AddPostingEntry(posting, account_name, txref)]
 
-    def run(self, conn: db.Connection, cfg: config.Importer):
+    def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
         total_stats = utils.ImportStats()
 
         source = Path(cfg.source).expanduser()

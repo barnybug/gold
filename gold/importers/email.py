@@ -32,9 +32,11 @@ class Item(BaseModel):
     price: Decimal
     sold_by: str | None
 
+
 class Payment(BaseModel):
     method: str
     amount: Decimal
+
 
 class Order(BaseModel):
     payee: str
@@ -146,7 +148,10 @@ class SimpleOrderParser:
             total, _ = utils.parse_value(total, "GBP")
 
             matches = [m for m in re.findall(r"Paid by ([^:]+): (\S+)", payment_text)]
-            payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
+            payments = [
+                Payment(method=a, amount=utils.parse_value(b, "GBP")[0])
+                for a, b in matches
+            ]
 
             for m in re.finditer(
                 r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text
@@ -246,7 +251,9 @@ class SimpleOrderParser:
             pass  # TODO
 
         matches = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
-        payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
+        payments = [
+            Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches
+        ]
 
         return Order(
             payee="eBay",
@@ -263,7 +270,7 @@ class Importer:
         self.logger = logging.getLogger("email")
         self.cfg = cfg
 
-    async def run(self, conn: db.Connection, cfg: config.Importer):
+    async def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
         total_stats = utils.ImportStats()
 
         path = Path(cfg.source).expanduser()

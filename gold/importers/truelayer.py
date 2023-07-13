@@ -95,10 +95,10 @@ class Importer:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
 
-    async def run(self, conn: db.Connection, cfg: config.Importer):
+    async def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
         source = Source(self.cfg, cfg.source)
         with conn.begin() as tx:
-            return await source.process(tx)
+            return await source.process(tx, force)
 
 
 DEFAULT_TIMEOUT_CONFIG = httpx.Timeout(timeout=15.0)
@@ -124,13 +124,14 @@ class Source:
         with self.state_path.open("w") as f:
             json.dump(self.state, f, indent=2, sort_keys=True)
 
-    async def process(self, tx: db.Transaction):
-        if last_refresh := self.state.get("last_refresh"):
-            last_refresh = datetime.datetime.fromtimestamp(last_refresh)
-            age = datetime.datetime.now() - last_refresh
-            if age < datetime.timedelta(hours=12):
-                self.logger.info("Last refresh: %s, skipping", last_refresh)
-                return utils.ImportStats()
+    async def process(self, tx: db.Transaction, force: bool):
+        if not force:
+            if last_refresh := self.state.get("last_refresh"):
+                last_refresh = datetime.datetime.fromtimestamp(last_refresh)
+                age = datetime.datetime.now() - last_refresh
+                if age < datetime.timedelta(hours=12):
+                    self.logger.info("Last refresh: %s, skipping", last_refresh)
+                    return utils.ImportStats()
 
         await self.oauth_manager.get_access_token()
         self._save_state()
@@ -259,7 +260,7 @@ class Source:
             "from": format_iso_datetime(account["from"]),
             "to": format_iso_datetime(now),
         }
-    
+
     async def _fetch_transactions(
         self, account_id: str, account: dict[str, Any], typ: str, is_pending: bool
     ) -> list[Transaction]:
@@ -292,7 +293,7 @@ class Source:
         if len(transactions) != count:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
-    
+
     async def _fetch_balance(
         self, account_id: str, account: dict[str, Any], typ: str
     ) -> Balance:
@@ -395,8 +396,10 @@ class _OAuthManager:
             self.logger.warning(
                 f'Failed to grant access token: server returns {r.status_code}:\n"{r.text}"'
             )
-            if r.status_code == httpx.codes.UNAUTHORIZED or (r.status_code == httpx.codes.BAD_REQUEST
-                                                             and r.json().get("error") == "invalid_grant"):
+            if r.status_code == httpx.codes.UNAUTHORIZED or (
+                r.status_code == httpx.codes.BAD_REQUEST
+                and r.json().get("error") == "invalid_grant"
+            ):
                 return
             r.raise_for_status()
         data = r.json()
