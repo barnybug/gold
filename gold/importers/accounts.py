@@ -58,7 +58,7 @@ class Importer:
                 max(dates, default=None),
             )
 
-    def run(self, conn: db.Connection, args: argparse.Namespace):
+    def run(self, conn: db.Connection, args: argparse.Namespace, force: bool):
         total_stats = utils.ImportStats()
 
         files = args.source

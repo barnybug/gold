@@ -7,14 +7,13 @@ from gold import db
 from gold import utils
 
 
-
-async def check_all(conn: db.Connection, cfg: config.Config):
+async def check_all(conn: db.Connection, cfg: config.Config, force: bool):
     total_stats = utils.ImportStats()
     awaitables = []
 
     async def call_importer(importer, icfg):
         try:
-            result = importer.run(conn, icfg)
+            result = importer.run(conn, icfg, force=force)
             if inspect.isawaitable(result):
                 return await result
             return result
