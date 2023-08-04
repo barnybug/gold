@@ -38,7 +38,7 @@ MainScreen #details {
     border: solid $primary;
 }
 
-LogsScreen TextLog {
+LogsScreen RichLog {
     height: 100%;
 }
 
