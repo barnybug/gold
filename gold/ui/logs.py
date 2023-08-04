@@ -7,7 +7,7 @@ from textual.screen import Screen
 from textual.widgets import (
     Footer,
     Header,
-    TextLog,
+    RichLog,
 )
 
 
@@ -27,14 +27,14 @@ class LogsScreen(Screen, logging.Handler):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield TextLog(markup=True)
+        yield RichLog(markup=True)
         yield Footer()
 
     def on_mount(self):
         self.render_messages()
 
     def render_messages(self):
-        text_log = self.query_one(TextLog)
+        text_log = self.query_one(RichLog)
         text_log.clear()
         for level, text in self.messages:
             if level >= self.display_level:
@@ -72,7 +72,7 @@ class LogsScreen(Screen, logging.Handler):
             return
 
         try:
-            text_log = self.query_one(TextLog)
+            text_log = self.query_one(RichLog)
             text_log.write(text)
         except NoMatches:
             pass
