@@ -4,12 +4,13 @@ import email
 import json
 import mailbox
 import os
+from typing import Annotated
 import uuid
 from pathlib import Path
 import logging
 import re
 from decimal import Decimal
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 
 import dateutil.parser
@@ -26,16 +27,21 @@ from .. import utils
 from ..plugins import ml
 
 
+def decimal_fixup(s: str) -> str:
+    # ChatGPT likes to include the £ as Decimal is anyOf number, string in the json schema
+    return s.strip("£")
+
+
 class Item(BaseModel):
     quantity: int
     name: str
-    price: Decimal
+    price: Annotated[Decimal, BeforeValidator(decimal_fixup)]
     sold_by: str | None
 
 
 class Payment(BaseModel):
     method: str
-    amount: Decimal
+    amount: Annotated[Decimal, BeforeValidator(decimal_fixup)]
 
 
 class Order(BaseModel):
@@ -43,7 +49,7 @@ class Order(BaseModel):
     order_id: str
     date: datetime.datetime
     items: list[Item]
-    total: Decimal
+    total: Annotated[Decimal, BeforeValidator(decimal_fixup)]
     payments: list[Payment] | None
 
 
@@ -65,7 +71,7 @@ class OpenAIOrderParser:
     function = {
         "name": "order_extract",
         "description": "Extracts order information from emails",
-        "parameters": Order.schema(),
+        "parameters": Order.model_json_schema(),
     }
 
     def __init__(self) -> None:
