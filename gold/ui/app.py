@@ -6,18 +6,19 @@ import re
 import string
 
 from textual.app import App, ComposeResult
+from textual.message import Message
 from textual.logging import TextualHandler
 from textual.reactive import reactive
 from textual.screen import Screen
-from textual import events
+from textual import events, on
 from textual.widgets import (
     DataTable,
     Footer,
     Header,
     Input,
-    Static,
     Tree,
 )
+from textual.widgets._tree import TreeNode
 from textual.widgets.tree import TreeNode
 from textual.containers import Vertical
 
@@ -89,17 +90,19 @@ def build_account_tree(tx: db.Transaction, closed: bool):
     return root
 
 
-class AccountsTree(Static):
+class AccountsTree(Tree):
     root_account: reactive[Account | None] = reactive(None)
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs, label="root")
 
-    def compose(self) -> ComposeResult:
-        tree = Tree("root", id="tree")
-        tree.show_root = False
-        tree.guide_depth = 3
-        yield tree
+    def on_mount(self):
+        self.show_root = False
+        self.guide_depth = 3
+        return super().on_mount()
+
+    class NodeUnselected(Message):
+        pass
 
     class RebuildTree(Exception):
         pass
@@ -139,35 +142,44 @@ class AccountsTree(Static):
 
                 traverse(child_account, child_node)
 
-        tree = self.query_one(Tree)
         try:
-            traverse(root_account, tree.root)
+            traverse(root_account, self.root)
         except AccountsTree.RebuildTree:
-            tree.clear()
-            traverse(root_account, tree.root)
+            self.clear()
+            traverse(root_account, self.root)
+
+    def _get_node(self, line: int) -> TreeNode | None:
+        if line == -1:
+            return None
+        return super()._get_node(line)
 
     @property
     def account_selected(self) -> Account | None:
-        tree = self.query_one(Tree)
-        if node := tree.cursor_node:
+        if node := self.cursor_node:
             return node.data
         return None
+
+    def validate_cursor_line(self, value: int) -> int:
+        if value == -1:
+            return value
+        return super().validate_cursor_line(value)
 
     def on_key(self, event: events.Key) -> None:
         if event.character and event.character in string.ascii_uppercase:
             c = event.character.upper()
-            tree = self.query_one(Tree)
-            line = tree.cursor_line
-            for line in range(tree.cursor_line + 1, tree.last_line + 1):
-                node = tree.get_node_at_line(line)
+            line = self.cursor_line
+            for line in range(self.cursor_line + 1, self.last_line + 1):
+                node = self.get_node_at_line(line)
                 if str(node.label).startswith(c):
-                    tree.select_node(node)
+                    self.select_node(node)
                     break
 
             event.stop()
 
-    def clear(self):
-        self.query_one(Tree).select_node(None)
+        elif event.key == "escape":
+            self.cursor_line = -1
+            self.post_message(self.NodeUnselected())
+            event.stop()
 
 
 def copy_postings(postings: list[models.Posting]):
@@ -235,7 +247,12 @@ class MainScreen(Screen):
         self.load_account_tree()
         self.load_data()
 
-    def on_tree_node_selected(self, event: Tree.NodeSelected):
+    @on(Tree.NodeSelected)
+    def on_account_selected(self):
+        self.load_data()
+
+    @on(AccountsTree.NodeUnselected)
+    def on_account_unselected(self):
         self.load_data()
 
     def on_input_changed(self, event: Input.Changed):
