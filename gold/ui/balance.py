@@ -66,11 +66,17 @@ class PostingEditor(Screen):
 
             yield Label("Date")
             yield Input(
-                utils.format_timestamp(self.posting.timestamp), id="date", classes="two",
+                utils.format_timestamp(self.posting.timestamp),
+                id="date",
+                classes="two",
                 validators=utils.TimestampValidator(False),
             )
             yield Label("Account")
-            input = Input(self.account.name if self.account else "", id="account", validators=Length(1))
+            input = Input(
+                self.account.name if self.account else "",
+                id="account",
+                validators=Length(1),
+            )
             items = [DropdownItem(account.name) for account in accounts]
             yield AutoComplete(input, Dropdown(items=items), classes="two")
             yield Label("Payee")
@@ -79,11 +85,21 @@ class PostingEditor(Screen):
             yield Input(self.posting.description, id="description", classes="two")
             yield Label("Amount")
             yield Input(str(self.posting.amount), id="amount", validators=Number())
-            yield Input(self.posting.currency, id="currency", classes="currency", validators=utils.CurrencyValidator())
-            yield Label("Cost")
-            yield Input(str(self.posting.cost_amount), id="cost_amount", validators=Number())
             yield Input(
-                self.posting.cost_currency, id="cost_currency", classes="currency", validators=utils.CurrencyValidator()
+                self.posting.currency,
+                id="currency",
+                classes="currency",
+                validators=utils.CurrencyValidator(),
+            )
+            yield Label("Cost")
+            yield Input(
+                str(self.posting.cost_amount), id="cost_amount", validators=Number()
+            )
+            yield Input(
+                self.posting.cost_currency,
+                id="cost_currency",
+                classes="currency",
+                validators=utils.CurrencyValidator(),
             )
 
     def on_input_changed(self, event: Input.Changed):
@@ -220,15 +236,18 @@ class TransactionScreen(Screen):
     def on_posting_editor_submitted(self, event: PostingEditor.Submitted):
         table = self.query_one(BalancingTable)
         original = table.postings[table.cursor_row]
-        postings = [
-            event.posting
-            if i == table.cursor_row
-            else p._replace(timestamp=event.posting.timestamp)
-            if original.timestamp == p.timestamp
-            # update matching timestamps
-            else p
-            for i, p in enumerate(table.postings)
-        ]
+        postings = []
+        for i, p in enumerate(table.postings):
+            if i == table.cursor_row:
+                postings.append(event.posting)
+            else:  # update matching details in other entries
+                if original.timestamp == p.timestamp:
+                    p = p._replace(timestamp=event.posting.timestamp)
+                if original.payee == p.payee:
+                    p = p._replace(payee=event.posting.payee)
+                if original.description == p.description:
+                    p = p._replace(description=event.posting.description)
+                postings.append(p)
         self.watch_postings(postings)
 
     def action_add_row(self):
