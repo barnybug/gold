@@ -65,7 +65,7 @@ class Commands:
             "--log-level",
             type=str,
             choices=logging._levelToName.values(),
-            default="ERROR",
+            default="INFO",
         )
         subparsers = parser.add_subparsers(required=True)
 
