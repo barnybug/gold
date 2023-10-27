@@ -26,13 +26,22 @@ class Plugin:
         sql = """
 WITH balanced AS (SELECT transaction_id FROM postings GROUP BY transaction_id HAVING CAST(SUM(cost_amount) AS INT) = 0),
         similar AS (
-            SELECT id, transaction_id FROM postings
+            SELECT id, transaction_id, amount FROM postings
             WHERE account_id=? AND COALESCE(payee, "")=? AND COALESCE(description, "")=?
         )
-SELECT similar.id, similar.transaction_id FROM similar JOIN balanced ON similar.transaction_id=balanced.transaction_id
+SELECT similar.id, similar.transaction_id
+  FROM similar
+  JOIN balanced ON similar.transaction_id=balanced.transaction_id
+  ORDER BY ABS(similar.amount - ?)
 """
         tx.execute(
-            sql, [posting.account_id, posting.payee or "", posting.description or ""]
+            sql,
+            [
+                posting.account_id,
+                posting.payee or "",
+                posting.description or "",
+                posting.amount,
+            ],
         )
         for id, transaction_id in tx:
             # find others in this transaction
