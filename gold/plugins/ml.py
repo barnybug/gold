@@ -1,5 +1,6 @@
 import itertools
 from functools import cache
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,9 @@ from sklearn.svm import LinearSVC
 from .. import config
 from .. import db
 from .. import models
+
+
+logger = logging.getLogger("plugins.ml")
 
 
 def transaction(query):
@@ -56,7 +60,7 @@ class BaseModel:
         return make_pipeline(pre, svc)
 
     def train(self, tx) -> bool:
-        print("Training classifier...", end="", flush=True)
+        logger.info("Training classifier...")
         ys = []
         rows = []
         query = tx.query(models.Posting).filter(db.ne("transaction_id", None))
@@ -66,11 +70,11 @@ class BaseModel:
                 ys.append(y)
 
         if len(rows) < 2:
-            print("insufficient training data")
+            logger.warning("Insufficient training data")
             return False
 
         self.model.fit(rows, ys)
-        print("done")
+        logger.info("Training complete")
         return True
 
     def predict(self, posting: models.Posting):
@@ -127,6 +131,7 @@ class Plugin:
         if self.model is None:
             path = self.cfg.data / "classifier.pickle"
             self.model = Model.load_or_train(path, tx)
+            logger.debug("Loaded model: %s", path)
             if self.model is None:
                 return
 
