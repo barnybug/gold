@@ -247,14 +247,16 @@ class Source:
                         config_account["account"] = f"Liabilities:{bank}:CreditCard"
                     else:
                         config_account["account"] = f"Assets:{bank}:Current"
-                config_account.setdefault("from", int(time.time()) - 86400 * 90)
+                config_account.setdefault("from", int(time.time()) - self.CUTOFF)
 
         self._save_state()
 
+    CUTOFF = 86400 * 89
+
     def _time_range_params(self, account: dict[str, Any]):
-        # After the initial setup window, you can only request last 90 days transactions.
+        # After the initial setup window, you can only request last 89 days transactions.
         now = time.time()
-        cutoff = now - 86400 * 90
+        cutoff = now - self.CUTOFF
         if account["from"] < cutoff:
             account["from"] = cutoff
         return {
@@ -323,6 +325,8 @@ class _OAuthManager:
     ADDRESS = "127.0.0.1"
     PORT = 3000
     REDIRECT_URI = "http://localhost:3000/callback"
+
+    lock = asyncio.Lock()
 
     def __init__(self, cfg: config.Truelayer, logger: logging.Logger, state: dict):
         self.cfg = cfg
@@ -439,31 +443,33 @@ class _OAuthManager:
             assert auth_link
             raise aiohttp.web.HTTPFound(auth_link)
 
-        app = aiohttp.web.Application()
-        app.add_routes([aiohttp.web.post("/callback", callback_handler)])
-        runner = aiohttp.web.AppRunner(app)
-        await runner.setup()
-        site = aiohttp.web.TCPSite(runner, self.ADDRESS, self.PORT)
-        await site.start()
-        self.logger.info(f"OAuth server listening at {self.ADDRESS}:{self.PORT}")
+        # Ensure only a single oauth process is running at once
+        async with self.lock:
+            app = aiohttp.web.Application()
+            app.add_routes([aiohttp.web.post("/callback", callback_handler)])
+            runner = aiohttp.web.AppRunner(app)
+            await runner.setup()
+            site = aiohttp.web.TCPSite(runner, self.ADDRESS, self.PORT)
+            await site.start()
+            self.logger.info(f"OAuth server listening at {self.ADDRESS}:{self.PORT}")
 
-        auth_link = self._build_auth_link(state)
-        self.logger.info(f"Opening link in web browser: {auth_link}")
-        webbrowser.open_new(auth_link)
+            auth_link = self._build_auth_link(state)
+            self.logger.info(f"Opening link in web browser: {auth_link}")
+            webbrowser.open_new(auth_link)
 
-        # TODO: modal dialog from ui
-        print(
-            f"Please navigate to the following URL to complete the "
-            f"authorization process:\n\n"
-            f"{auth_link}\n\n",
-            file=sys.stderr,
-        )
+            # TODO: modal dialog from ui
+            print(
+                f"Please navigate to the following URL to complete the "
+                f"authorization process:\n\n"
+                f"{auth_link}\n\n",
+                file=sys.stderr,
+            )
 
-        self.logger.info("Awaiting code")
-        await done.wait()
+            self.logger.info("Awaiting code")
+            await done.wait()
 
-        self.logger.debug("Closing HTTP server")
-        await runner.cleanup()
+            self.logger.debug("Closing HTTP server")
+            await runner.cleanup()
 
         assert code
         return code
