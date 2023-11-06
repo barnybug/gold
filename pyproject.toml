@@ -18,6 +18,7 @@ httpx = "^0.23.3"
 openai = "^0.27.8"
 pydantic = "*"
 ruff = "^0.0.274"
+aiohttp = "^3.8.6"
 
 
 [tool.poetry.group.dev.dependencies]

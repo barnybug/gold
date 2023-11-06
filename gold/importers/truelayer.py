@@ -2,7 +2,7 @@ import asyncio
 import datetime
 from dataclasses import dataclass
 from decimal import Decimal
-import http.server
+import aiohttp.web
 import json
 import logging
 import time
@@ -145,7 +145,7 @@ class Source:
                 continue
 
             for account_id, cfg in self.state[typ].items():
-                self.logger.info(f"Fetching {cfg['account']} \"{cfg['name']}\"")
+                self.logger.info(f"Fetching {cfg['account']} ({account_id})")
                 transactions = await self._fetch_transactions(
                     account_id, cfg, typ, False
                 )
@@ -241,11 +241,12 @@ class Source:
                 )
                 config_account.setdefault("enabled", True)
                 # TODO: UI prompt
+                bank = self.key.title()
                 if "account" not in config_account:
-                    # config_account["account"] = input(
-                    #     f"Account for '{account['display_name']}': "
-                    # )
-                    config_account["account"] = "Liabilities:Amex:CreditCard"
+                    if typ == "cards" and account["card_type"] == "CREDIT":
+                        config_account["account"] = f"Liabilities:{bank}:CreditCard"
+                    else:
+                        config_account["account"] = f"Assets:{bank}:Current"
                 config_account.setdefault("from", int(time.time()) - 86400 * 90)
 
         self._save_state()
@@ -278,8 +279,8 @@ class Source:
             r.raise_for_status()
         results = r.json().get("results", [])
         self.logger.info(
-            f"Fetched {len(results)} transactions for account "
-            f'{account["name"]} ({account_id}).'
+            f"Fetched {len(results)} transactions for "
+            f'{account["account"]} ({account_id}).'
         )
         self.logger.debug("results:\n%s", pretty_repr(results))
         transactions = [make_transaction(result) for result in results]
@@ -299,7 +300,7 @@ class Source:
     ) -> Balance:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
         self.logger.info(
-            f'Fetching balance for account {account["name"]} ' f"({account_id})."
+            f'Fetching balance for {account["account"]} ' f"({account_id})."
         )
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.get(
@@ -312,8 +313,7 @@ class Source:
             r.raise_for_status()
         results = r.json().get("results", [])
         self.logger.info(
-            f"Fetched {len(results)} balances for account "
-            f'{account["name"]} ({account_id}).'
+            f"Fetched {len(results)} balances for " f'{account["name"]} ({account_id}).'
         )
         self.logger.debug("balances:\n%s", pretty_repr(results))
         return make_balance(results[-1])
@@ -355,7 +355,7 @@ class _OAuthManager:
 
         refresh_token = self.state.get("refresh_token", None)
         if not refresh_token:
-            self.logger.warning(
+            self.logger.debug(
                 "Failed to refresh access token: refresh token not available."
             )
             return
@@ -364,8 +364,8 @@ class _OAuthManager:
     async def _request_access_token(self) -> None:
         """Get access token with regular OAuth flow."""
 
-        self.logger.debug("Attempt to request access token with regular OAuth flow.")
-        code = await asyncio.to_thread(self._request_code)
+        self.logger.info("Attempt to request access token with regular OAuth flow.")
+        code = await self._request_code()
         await self._grant_access_token(code=code)
         self.logger.info("Successfully requested access token.")
 
@@ -408,62 +408,64 @@ class _OAuthManager:
         self.state["refresh_token"] = data["refresh_token"]
         self.logger.debug("Successfully granted access token.")
 
-    def _request_code(self) -> str:
+    async def _request_code(self) -> str:
         """Get the code to redeem access token with regular OAuth flow."""
 
+        done = asyncio.Event()
         state = secrets.token_urlsafe(16)
         code = None
         auth_link = None
         logger = self.logger
 
-        class HttpHandler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                logger.debug("OAuth response received.")
-                length = int(self.headers["Content-Length"])
-                body = self.rfile.read(length).decode("utf-8")
-                data = dict(urllib.parse.parse_qsl(body))
-                received_state = data.get("state")
-                received_code = data.get("code")
+        async def callback_handler(request):
+            logger.info("OAuth response received.")
 
-                if received_code and received_state == state:
-                    nonlocal code
-                    code = received_code
-                    self.send_response(200)
-                    response = b"You can now close this tab.\n"
-                    self.send_header("Content-Type", "text/plain")
-                    self.send_header("Content-Length", str(len(response)))
-                    self.end_headers()
-                    self.wfile.write(response)
-                else:
-                    if received_state != state:
-                        logger.warning("OAuth response state mismatches.")
-                    elif not received_code:
-                        logger.warning("OAuth response missing code.")
-                    self.send_response(302)
-                    assert auth_link
-                    self.send_header("Location", auth_link)
+            body = await request.text()
+            data = dict(urllib.parse.parse_qsl(body))
+            received_state = data.get("state")
+            received_code = data.get("code")
 
-        httpd = http.server.HTTPServer((self.ADDRESS, self.PORT), HttpHandler)
-        socketname = httpd.socket.getsockname()
-        self.logger.debug(f"OAuth server listening at {socketname}")
+            if received_code and received_state == state:
+                nonlocal code
+                code = received_code
+                done.set()
+                return aiohttp.web.Response(text="You can now close this tab.")
+
+            if received_state != state:
+                logger.warning("OAuth response state mismatches.")
+            elif not received_code:
+                logger.warning("OAuth response missing code.")
+
+            assert auth_link
+            raise aiohttp.web.HTTPFound(auth_link)
+
+        app = aiohttp.web.Application()
+        app.add_routes([aiohttp.web.post("/callback", callback_handler)])
+        runner = aiohttp.web.AppRunner(app)
+        await runner.setup()
+        site = aiohttp.web.TCPSite(runner, self.ADDRESS, self.PORT)
+        await site.start()
+        self.logger.info(f"OAuth server listening at {self.ADDRESS}:{self.PORT}")
+
         auth_link = self._build_auth_link(state)
+        self.logger.info(f"Opening link in web browser: {auth_link}")
         webbrowser.open_new(auth_link)
 
-        # TODO: dialog
+        # TODO: modal dialog from ui
         print(
             f"Please navigate to the following URL to complete the "
             f"authorization process:\n\n"
-            f"{auth_link}\n\n"
-            f"If you are unable to visit the link on the same "
-            f"host that this script is running on, you might need to "
-            f"forward TCP port {socketname[1]} to the host where the "
-            f"browser will be running on during the process.",
+            f"{auth_link}\n\n",
             file=sys.stderr,
         )
 
-        while not code:
-            httpd.handle_request()
-        httpd.server_close()
+        self.logger.info("Awaiting code")
+        await done.wait()
+
+        self.logger.debug("Closing HTTP server")
+        await runner.cleanup()
+
+        assert code
         return code
 
     def _build_auth_link(self, state: str) -> str:
