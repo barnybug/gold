@@ -69,6 +69,9 @@ def make_transaction(row: dict):
         payee = meta["counter_party_preferred_name"]
     elif "provider_merchant_name" in meta:
         payee = meta["provider_merchant_name"]
+    elif description and not payee:
+        # Swap over if only description
+        payee, description = description, payee
 
     row["payee"] = payee
     row["description"] = description
@@ -136,7 +139,7 @@ class Source:
         await self.oauth_manager.get_access_token()
         self._save_state()
 
-        if not ("accounts" in self.state or "cards" in self.state):
+        if not ("accounts" in self.state or "cards" in self.state) or force:
             await self._update_accounts()
 
         entries = []
@@ -223,12 +226,13 @@ class Source:
         return {"Authorization": f"Bearer {token}"}
 
     async def _update_accounts(self) -> None:
+        self.logger.info("Fetching accounts and cards...")
         for typ in ("accounts", "cards"):
             url = f"https://api.truelayer.com/data/v1/{typ}"
             async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
                 r = await client.get(url, headers=await self._auth_headers())
             if r.status_code != httpx.codes.OK:
-                logging.warning("Could not fetch %s: %s", typ, r.text)
+                self.logger.warning("Could not fetch %s: %s", typ, r.text)
                 continue
 
             config_accounts = self.state.setdefault(typ, {})
@@ -277,7 +281,7 @@ class Source:
                 params=self._time_range_params(account),
             )
         if r.status_code != httpx.codes.OK:
-            logging.error("Error fetching transactions: %s", r.text)
+            self.logger.error("Error fetching transactions: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
         self.logger.info(
