@@ -103,10 +103,7 @@ class PostingEditor(Screen):
             )
 
     def on_input_changed(self, event: Input.Changed):
-        if event.input.id == "account":
-            with self.conn.begin() as tx:
-                self.account = tx.query(models.Account).first(name=event.value)
-        elif event.input.id in ("amount", "cost_amount", "currency", "cost_currency"):
+        if event.input.id in ("amount", "cost_amount", "currency", "cost_currency"):
             a = self.query_one("#amount", Input)
             c = self.query_one("#currency", Input)
             ca = self.query_one("#cost_amount", Input)
@@ -121,6 +118,9 @@ class PostingEditor(Screen):
     def on_input_submitted(self, event: Input.Submitted):
         if event.input.id == "account":
             # AutoComplete uses this event to select an item, but cannot determine if it was open at the time or not
+            account_value = self.query_one("#account", Input).value
+            with self.conn.begin() as tx:
+                self.account = tx.query(models.Account).first(name=account_value)
             return
 
         invalid = bool(self.query(".-invalid"))
@@ -457,8 +457,8 @@ def balancing_posting(
         key=None,
         account_id=account.id if account else None,
         timestamp=postings[0].timestamp,
-        payee=postings[0].payee,
-        description=postings[0].description,
+        payee="",
+        description="",
         amount=-total,
         currency=postings[0].cost_currency,
         cost_amount=-total,
