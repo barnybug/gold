@@ -311,7 +311,8 @@ class MainScreen(Screen):
         with self.conn.begin() as tx:
             q = (
                 tx.query(models.Posting)
-                .order_by("timestamp DESC, transaction_id DESC")
+                .order_by("DATE(timestamp) DESC, transaction_id DESC, timestamp DESC")
+                # Ensure transactions on the same date are grouped together
                 .limit(2000)
             )
             tree = self.query_one(AccountsTree)
