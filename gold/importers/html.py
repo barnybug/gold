@@ -34,7 +34,7 @@ class HTMLFilter(HTMLParser):
         self.stream.append(Data(data))
 
     @classmethod
-    def convert_html_to_text(cls, html: str, ignore_classes=[]) -> str:
+    def convert_html_to_text(cls, html: str, ignore_classes=()) -> str:
         def is_ignored(attrs):
             if "class" not in attrs:
                 return False

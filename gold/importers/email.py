@@ -10,7 +10,7 @@ from pathlib import Path
 import logging
 import re
 from decimal import Decimal
-from pydantic import BaseModel, BeforeValidator, Field, field_validator
+from pydantic import BaseModel, BeforeValidator
 
 
 import dateutil.parser

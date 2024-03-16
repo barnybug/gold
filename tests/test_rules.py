@@ -1,13 +1,12 @@
 import random
-import tomllib
 import time
 
 import pytest
+import tomllib
+from helpers import sample_posting
 
 from gold.config import Rule
 from gold.rules import apply
-
-from helpers import sample_posting
 
 
 def parse_rule(s: str) -> Rule:
