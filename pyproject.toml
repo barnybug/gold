@@ -17,13 +17,13 @@ textual-autocomplete = "^2.1.0b0"
 httpx = "^0.23.3"
 openai = "^0.27.8"
 pydantic = "*"
-ruff = "^0.0.274"
 aiohttp = "^3.8.6"
 
 
 [tool.poetry.group.dev.dependencies]
 black = "^23.1.0"
 pytest = "^7.2.2"
+ruff = "^0.3.3"
 textual-dev  = "^1.2.1"
 
 [build-system]
