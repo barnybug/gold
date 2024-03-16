@@ -374,7 +374,7 @@ class _OAuthManager:
             req["grant_type"] = "refresh_token"
             req["refresh_token"] = refresh_token
         else:
-            assert False
+            raise AssertionError("unreachable code")
 
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.post("https://auth.truelayer.com/connect/token", data=req)

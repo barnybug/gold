@@ -14,7 +14,7 @@ def _check(tx: db.Transaction, description: str, sql: str):
 
 
 def _count(tx: db.Transaction, table: str):
-    sql = f"SELECT COUNT(1) FROM {table}"
+    sql = f"SELECT COUNT(1) FROM {table}"  # noqa: S608
     tx.execute(sql)
     return tx.fetchone()[0]
 
@@ -103,7 +103,7 @@ HAVING SUM(p.amount) != 0
 def fix_unbalanced(tx: db.Transaction):
     sql = """
 UPDATE postings
-SET transaction_id=NULL 
+SET transaction_id=NULL
 WHERE postings.transaction_id IN (SELECT transaction_id
 FROM postings
 GROUP BY transaction_id

@@ -48,15 +48,11 @@ def dedup_entries(tx: db.Transaction, entries: list):
 
     # TODO: better db abstraction
     tx.execute(
-        f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})",
+        f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})",  # noqa: S608
         list(keys),
     )
     dups = {row[0] for row in tx}
-    entries = [
-        entry
-        for entry in entries
-        if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups
-    ]
+    entries = [entry for entry in entries if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups]
     return entries
 
 
@@ -65,9 +61,7 @@ class AddPostingEntry(NamedTuple):
     account: str
     transaction: Optional[str]
 
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
+    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
         posting = self.posting
         # Lookup/create account
         account = tx.query(models.Account).lookup(name=self.account)
@@ -82,9 +76,7 @@ class AddPostingEntry(NamedTuple):
 
         posting = posting._replace(account_id=account.id, transaction_id=transaction_id)
         if posting.cost_amount is None:
-            posting = posting._replace(
-                cost_amount=posting.amount, cost_currency=posting.currency
-            )
+            posting = posting._replace(cost_amount=posting.amount, cost_currency=posting.currency)
         postings.append(posting)
         return 0
 
@@ -93,9 +85,7 @@ class UpdateTransactionEntry(NamedTuple):
     key: bytes
     transaction: str
 
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
+    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
         posting = tx.query(models.Posting).first(key=self.key)
         if not posting:
             raise ValueError("Missing posting referenced in transaction")
@@ -118,9 +108,7 @@ class UpdateAccountEntry(NamedTuple):
     name: str
     updates: dict
 
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
+    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
         account = tx.query(models.Account).lookup(name=self.name)
         account = account._replace(**self.updates)
         return tx.update(account, self.updates.keys())
@@ -130,9 +118,7 @@ class UpdatePostingEntry(NamedTuple):
     key: bytes
     updates: dict
 
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
+    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
         posting = tx.query(models.Posting).one(key=self.key)
         updates = dict(self.updates)
         if "account" in updates:
@@ -146,9 +132,7 @@ class UpdatePostingEntry(NamedTuple):
 class DeletePostingEntry(NamedTuple):
     key: bytes
 
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
+    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
         posting = tx.query(models.Posting).one(key=self.key)
         return tx.delete(posting)
 
@@ -157,9 +141,7 @@ class AddAssertionEntry(NamedTuple):
     assertion: models.Assertion
     account: str
 
-    def apply(
-        self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]
-    ):
+    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
         assertion = self.assertion
         account = tx.query(models.Account).lookup(name=self.account)
         tx.insert(assertion._replace(account_id=account.id))
@@ -229,7 +211,7 @@ class Journal:
         with self.path.open("rb") as journal:
             while True:
                 try:
-                    log = pickle.load(journal)
+                    log = pickle.load(journal)  # noqa: S301
                     yield log
                 except EOFError:
                     break

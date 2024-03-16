@@ -34,4 +34,10 @@ build-backend = "poetry.core.masonry.api"
 gold = "gold.__main__:main"
 
 [tool.ruff]
+lint.select = ["B", "E", "W", "S", "UP"]
+lint.ignore = ["S101"]
 line-length = 120
+
+[tool.ruff.lint.per-file-ignores]
+"**/{tests,docs,tools}/*" = ["S"]
+

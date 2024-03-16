@@ -5,7 +5,7 @@ from decimal import Decimal
 from functools import cache
 from pathlib import Path
 import sqlite3
-from typing import Generic, NamedTuple, TypeVar, Type
+from typing import Generic, Iterable, NamedTuple, TypeVar, Type
 
 
 class Connection:
@@ -98,7 +98,7 @@ class Query(Generic[T]):
         table = self.cls.__name__.lower() + "s"
         if columns is None:
             columns = self.cls._fields
-        sql = f"SELECT {','.join(columns)} FROM {table}"
+        sql = f"SELECT {','.join(columns)} FROM {table}"  # noqa: S608
         if self.terms:
             where, values = and_(*self.terms)
             sql += f" WHERE {where}"
@@ -155,7 +155,7 @@ class Query(Generic[T]):
     def having(self, having) -> "Query[T]":
         return replace(self, havings=having)
 
-    @cache
+    @cache  # noqa: B019
     def lookup(self, **kwargs) -> T:
         if result := self.first(**kwargs):
             return result
@@ -164,20 +164,10 @@ class Query(Generic[T]):
         return self.cls(id=self.tx.lastrowid, **kwargs)
 
     def __hash__(self) -> int:
-        return (
-            hash(self.cls)
-            ^ hash(tuple(self.terms))
-            ^ hash(self.order)
-            ^ hash(self.limits)
-        )
+        return hash(self.cls) ^ hash(tuple(self.terms)) ^ hash(self.order) ^ hash(self.limits)
 
     def __eq__(self, b) -> bool:
-        return (
-            self.cls == b.cls
-            and self.terms == b.terms
-            and self.order == b.order
-            and self.limits == b.limits
-        )
+        return self.cls == b.cls and self.terms == b.terms and self.order == b.order and self.limits == b.limits
 
 
 @cache
@@ -185,14 +175,14 @@ def _insert_sql(cls, or_ignore=False):
     table = cls.__name__.lower() + "s"
     columns = cls._fields
     or_ignore = "OR IGNORE" if or_ignore else ""
-    sql = f"INSERT {or_ignore} INTO {table} ({','.join(columns)}) VALUES ({placeholders(columns)})"
+    sql = f"INSERT {or_ignore} INTO {table} ({','.join(columns)}) VALUES ({placeholders(columns)})"  # noqa: S608
     return sql
 
 
 @cache
 def _delete_sql(cls):
     table = cls.__name__.lower() + "s"
-    sql = f"DELETE FROM {table} WHERE id=?"
+    sql = f"DELETE FROM {table} WHERE id=?"  # noqa: S608
     return sql
 
 
@@ -200,7 +190,7 @@ def _delete_sql(cls):
 def _update_sql(cls, columns):
     table = cls.__name__.lower() + "s"
     sets = ",".join(f"{c}=?" for c in columns)
-    sql = f"UPDATE {table} SET {sets} WHERE id=?"
+    sql = f"UPDATE {table} SET {sets} WHERE id=?"  # noqa: S608
     return sql
 
 
@@ -208,7 +198,7 @@ class Transaction:
     def __init__(self, cu: sqlite3.Cursor):
         self.cu = cu
 
-    def execute(self, sql: str, params: list = []):
+    def execute(self, sql: str, params: list | tuple = ()):
         self.cu.execute(sql, params)
 
     def __iter__(self):
@@ -230,7 +220,7 @@ class Transaction:
         try:
             self.bulk_insert([obj], or_ignore)
         except sqlite3.IntegrityError as ex:
-            raise DuplicateKeyError(*ex.args)
+            raise DuplicateKeyError(*ex.args) from ex
         (rowid,) = self.cu.execute("SELECT last_insert_rowid()").fetchone()
         return obj._replace(id=rowid)
 
@@ -307,14 +297,15 @@ def adapt_datetime(val: datetime):
 sqlite3.register_adapter(datetime, adapt_datetime)
 
 
-def convert_timestamp(val):
+def convert_timestamp(val: bytes):
     """Convert from db to datetime object."""
     datepart, timepart = val.split(b" ")
     year, month, day = map(int, datepart.split(b"-"))
     timepart_full = timepart.split(b".")
     hours, minutes, seconds = map(int, timepart_full[0].split(b":"))
     if len(timepart_full) == 2:
-        microseconds = int("{:0<6.6}".format(timepart_full[1].decode()))
+        fraction = timepart_full[1].decode()
+        microseconds = int(f"{fraction:0<6.6}")
     else:
         microseconds = 0
 
@@ -332,9 +323,7 @@ def clear(path: Path):
 def connect(path: Path) -> Connection:
     path.mkdir(parents=True, exist_ok=True)
     db_path = path / "gold.db"
-    conn = sqlite3.connect(
-        db_path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
-    )
+    conn = sqlite3.connect(db_path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES)
     return Connection(conn)
 
 
