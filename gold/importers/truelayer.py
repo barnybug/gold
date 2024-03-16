@@ -117,7 +117,7 @@ class Source:
             self._load_state()
         else:
             self.state = {}
-        self.oauth_manager = _OAuthManager(self.cfg.truelayer, self.logger, self.state)
+        self.oauth_manager = _OAuthManager(key, self.cfg.truelayer, self.logger, self.state)
 
     def _load_state(self):
         with self.state_path.open("r") as f:
@@ -149,9 +149,7 @@ class Source:
 
             for account_id, cfg in self.state[typ].items():
                 self.logger.info(f"Fetching {cfg['account']} ({account_id})")
-                transactions = await self._fetch_transactions(
-                    account_id, cfg, typ, False
-                )
+                transactions = await self._fetch_transactions(account_id, cfg, typ, False)
                 # Do NOT fetch pending transactions - they're subject to change which in all likelihood will
                 # create duplicates
 
@@ -164,9 +162,7 @@ class Source:
                         if trn.meta.get("provider_category") == "EXCHANGE":
                             # Currency exchange transactions generate multiple postings for the same transaction
                             transaction = trn.provider_transaction_id
-                            key = data.hash_key(
-                                trn.provider_transaction_id, trn.currency
-                            )
+                            key = data.hash_key(trn.provider_transaction_id, trn.currency)
                         else:
                             key = data.hash_key(trn.provider_transaction_id)
                     else:
@@ -240,9 +236,7 @@ class Source:
             for account in accounts:
                 config_account = config_accounts.setdefault(account["account_id"], {})
                 config_account.setdefault("name", account["display_name"])
-                config_account.setdefault(
-                    "liability", typ == "cards" and account["card_type"] == "CREDIT"
-                )
+                config_account.setdefault("liability", typ == "cards" and account["card_type"] == "CREDIT")
                 config_account.setdefault("enabled", True)
                 # TODO: UI prompt
                 bank = self.key.title()
@@ -284,30 +278,19 @@ class Source:
             self.logger.error("Error fetching transactions: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
-        self.logger.info(
-            f"Fetched {len(results)} transactions for "
-            f'{account["account"]} ({account_id}).'
-        )
+        self.logger.info(f"Fetched {len(results)} transactions for " f'{account["account"]} ({account_id}).')
         self.logger.debug("results:\n%s", pretty_repr(results))
         transactions = [make_transaction(result) for result in results]
         count = len(transactions)
         # Post filter, as some providers don't honour the from
-        transactions = [
-            t
-            for t in transactions
-            if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])
-        ]
+        transactions = [t for t in transactions if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])]
         if len(transactions) != count:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
 
-    async def _fetch_balance(
-        self, account_id: str, account: dict[str, Any], typ: str
-    ) -> Balance:
+    async def _fetch_balance(self, account_id: str, account: dict[str, Any], typ: str) -> Balance:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
-        self.logger.info(
-            f'Fetching balance for {account["account"]} ' f"({account_id})."
-        )
+        self.logger.info(f'Fetching balance for {account["account"]} ' f"({account_id}).")
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.get(
                 url,
@@ -318,9 +301,7 @@ class Source:
             self.logger.error("Error fetching balance: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
-        self.logger.info(
-            f"Fetched {len(results)} balances for " f'{account["name"]} ({account_id}).'
-        )
+        self.logger.info(f"Fetched {len(results)} balances for " f'{account["name"]} ({account_id}).')
         self.logger.debug("balances:\n%s", pretty_repr(results))
         return make_balance(results[-1])
 
@@ -332,7 +313,8 @@ class _OAuthManager:
 
     lock = asyncio.Lock()
 
-    def __init__(self, cfg: config.Truelayer, logger: logging.Logger, state: dict):
+    def __init__(self, name: str, cfg: config.Truelayer, logger: logging.Logger, state: dict):
+        self.name = name
         self.cfg = cfg
         self.logger = logger
         self.state = state
@@ -363,9 +345,7 @@ class _OAuthManager:
 
         refresh_token = self.state.get("refresh_token", None)
         if not refresh_token:
-            self.logger.debug(
-                "Failed to refresh access token: refresh token not available."
-            )
+            self.logger.debug("Failed to refresh access token: refresh token not available.")
             return
         await self._grant_access_token(refresh_token=refresh_token)
 
@@ -377,9 +357,7 @@ class _OAuthManager:
         await self._grant_access_token(code=code)
         self.logger.info("Successfully requested access token.")
 
-    async def _grant_access_token(
-        self, code: str | None = None, refresh_token: str | None = None
-    ) -> None:
+    async def _grant_access_token(self, code: str | None = None, refresh_token: str | None = None) -> None:
         """Grant access token with code or refresh_token."""
 
         req = {
@@ -401,12 +379,9 @@ class _OAuthManager:
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.post("https://auth.truelayer.com/connect/token", data=req)
         if r.status_code != httpx.codes.OK:
-            self.logger.warning(
-                f'Failed to grant access token: server returns {r.status_code}:\n"{r.text}"'
-            )
+            self.logger.warning(f'Failed to grant access token: server returns {r.status_code}:\n"{r.text}"')
             if r.status_code == httpx.codes.UNAUTHORIZED or (
-                r.status_code == httpx.codes.BAD_REQUEST
-                and r.json().get("error") == "invalid_grant"
+                r.status_code == httpx.codes.BAD_REQUEST and r.json().get("error") == "invalid_grant"
             ):
                 return
             r.raise_for_status()
@@ -422,8 +397,27 @@ class _OAuthManager:
         done = asyncio.Event()
         state = secrets.token_urlsafe(16)
         code = None
-        auth_link = None
+        auth_link = self._build_auth_link(state)
         logger = self.logger
+
+        def html_response(message: str):
+            html = f"""<html>
+<body>
+<h1>🪙 Gold</h1>
+<p>{message}</p>
+</body>
+</html>
+"""
+            return aiohttp.web.Response(
+                text=html,
+                content_type="text/html",
+            )
+
+        async def index_handler(request):
+            resp = html_response(f"You need to authenticate for <b>'{self.name}'</b>. You'll be redirected very soon.")
+            refresh = f"6;{auth_link}"
+            resp.headers["Refresh"] = refresh
+            return resp
 
         async def callback_handler(request):
             logger.info("OAuth response received.")
@@ -437,35 +431,39 @@ class _OAuthManager:
                 nonlocal code
                 code = received_code
                 done.set()
-                return aiohttp.web.Response(text="You can now close this tab.")
+                return html_response("You can now close this tab.")
 
             if received_state != state:
                 logger.warning("OAuth response state mismatches.")
             elif not received_code:
                 logger.warning("OAuth response missing code.")
 
-            assert auth_link
             raise aiohttp.web.HTTPFound(auth_link)
 
         # Ensure only a single oauth process is running at once
         async with self.lock:
             app = aiohttp.web.Application()
-            app.add_routes([aiohttp.web.post("/callback", callback_handler)])
+            app.add_routes(
+                [
+                    aiohttp.web.get("/", index_handler),
+                    aiohttp.web.post("/callback", callback_handler),
+                ]
+            )
             runner = aiohttp.web.AppRunner(app)
             await runner.setup()
             site = aiohttp.web.TCPSite(runner, self.ADDRESS, self.PORT)
             await site.start()
             self.logger.info(f"OAuth server listening at {self.ADDRESS}:{self.PORT}")
 
-            auth_link = self._build_auth_link(state)
-            self.logger.info(f"Opening link in web browser: {auth_link}")
-            webbrowser.open_new(auth_link)
+            index_link = f"http://{self.ADDRESS}:{self.PORT}/"
+            self.logger.info(f"Opening link in web browser: {index_link}")
+            webbrowser.open_new(index_link)
 
             # TODO: modal dialog from ui
             print(
                 f"Please navigate to the following URL to complete the "
                 f"authorization process:\n\n"
-                f"{auth_link}\n\n",
+                f"{index_link}\n\n",
                 file=sys.stderr,
             )
 
