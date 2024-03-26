@@ -98,9 +98,7 @@ class AccountsScreen(Screen):
             self.action_edit()
 
     def action_add(self):
-        self.app.push_screen(
-            EditAccountScreen("Add Account", account_name=self.current_account.name)
-        )
+        self.app.push_screen(EditAccountScreen("Add Account", account_name=self.current_account.name))
 
     def action_edit(self):
         self.app.push_screen(EditAccountScreen("Edit Account", self.current_account))
@@ -108,9 +106,7 @@ class AccountsScreen(Screen):
     def on_edit_account_screen_submitted(self, event: "EditAccountScreen.Submitted"):
         if event.account is None:
             description = f"Add account '{event.name}'"
-            entry = data.UpdateAccountEntry(
-                event.name, {"opened": event.opened, "closed": event.closed}
-            )
+            entry = data.UpdateAccountEntry(event.name, {"opened": event.opened, "closed": event.closed})
         else:
             updates = {}
             description = None
@@ -185,12 +181,7 @@ class EditAccountScreen(ModalScreen):
             yield Label(self.title, id="title")
             with Container(id="grid"):
                 yield Label("Name")
-                yield Input(
-                    name,
-                    placeholder="Name",
-                    id="name",
-                    validators=[Length(1)]
-                )
+                yield Input(name, placeholder="Name", id="name", validators=[Length(1)])
                 yield Label("Open date")
                 yield Input(
                     opened,
@@ -225,9 +216,7 @@ class EditAccountScreen(ModalScreen):
             opened = utils.parse_timestamp(opened.value) if opened.value else None
             closed = utils.parse_timestamp(closed.value) if closed.value else None
             self.app.pop_screen()
-            event = EditAccountScreen.Submitted(
-                self.account, name.value, opened, closed
-            )
+            event = EditAccountScreen.Submitted(self.account, name.value, opened, closed)
             self.app.screen.post_message(event)
         elif event.button.id == "cancel":
             self.app.pop_screen()

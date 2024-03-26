@@ -94,9 +94,7 @@ class OpenAIOrderParser:
 
         raise
 
-    async def parse(
-        self, date: datetime.datetime, from_address: str, text: str
-    ) -> Order:
+    async def parse(self, date: datetime.datetime, from_address: str, text: str) -> Order:
         logger = logging.getLogger("openai")
         text = text.replace("```", "").strip()
         prompt = f"""
@@ -154,14 +152,9 @@ class SimpleOrderParser:
             total, _ = utils.parse_value(total, "GBP")
 
             matches = [m for m in re.findall(r"Paid by ([^:]+): (\S+)", payment_text)]
-            payments = [
-                Payment(method=a, amount=utils.parse_value(b, "GBP")[0])
-                for a, b in matches
-            ]
+            payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
 
-            for m in re.finditer(
-                r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text
-            ):
+            for m in re.finditer(r"(\d+) X (.+)\n(?:\s+Condition: (.+)\n)?Sold by (.+)\n(.+)", items_text):
                 quantity, name, condition, sold_by, price = m.groups()
                 name = name.strip()
                 price, _ = utils.parse_value(price, "GBP")
@@ -218,9 +211,7 @@ class SimpleOrderParser:
         total, _ = utils.parse_value(total, "GBP")
 
         items = []
-        for m in re.finditer(
-            r"(\w{5})\sx\s(\d+)\s([^£]+)\s(£[0-9.]+)", items_text, re.DOTALL
-        ):
+        for m in re.finditer(r"(\w{5})\sx\s(\d+)\s([^£]+)\s(£[0-9.]+)", items_text, re.DOTALL):
             _, quantity, name, price = m.groups()
             name = name.replace("\n", " ")
             price, _ = utils.parse_value(price, "GBP")
@@ -257,9 +248,7 @@ class SimpleOrderParser:
             pass  # TODO
 
         matches = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
-        payments = [
-            Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches
-        ]
+        payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
 
         return Order(
             payee="eBay",
@@ -340,9 +329,7 @@ class Importer:
                 if part := text_by_type.get("text/plain"):
                     text = part
                 elif raw := text_by_type.get("text/html"):
-                    text = html.HTMLFilter.convert_html_to_text(
-                        raw, ignore_classes=[""]
-                    )
+                    text = html.HTMLFilter.convert_html_to_text(raw, ignore_classes=[""])
                 else:
                     raise ParseError("No plain or html text parts")
 
@@ -366,9 +353,7 @@ class Importer:
                 mbox.remove(key)
 
             archive.close()
-            self.logger.info(
-                "Archived %d messages -> %s", len(processed_keys), archive_path
-            )
+            self.logger.info("Archived %d messages -> %s", len(processed_keys), archive_path)
 
         mbox.close()
 
@@ -392,15 +377,11 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
     postings = [
         models.Posting(
             id=None,
-            key=data.hash_key(
-                f"{order.payee}/{order.order_id}/{item.name}/{item.price}"
-            ),
+            key=data.hash_key(f"{order.payee}/{order.order_id}/{item.name}/{item.price}"),
             timestamp=timestamp,
             account_id=None,
             payee=item.sold_by if item.sold_by else order.payee,
-            description=item.name
-            if item.quantity == 1
-            else f"{item.quantity} x {item.name}",
+            description=item.name if item.quantity == 1 else f"{item.quantity} x {item.name}",
             amount=item.price,
             currency="GBP",
             cost_amount=item.price,
@@ -411,10 +392,7 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
         for item in order.items
     ]
     transaction = uuid.uuid4().hex
-    entries = [
-        data.AddPostingEntry(posting, predict_account(posting), transaction)
-        for posting in postings
-    ]
+    entries = [data.AddPostingEntry(posting, predict_account(posting), transaction) for posting in postings]
 
     if item_total != order.total:
         # discounted
@@ -452,9 +430,7 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
             transaction_id=None,
             source_id=None,
         )
-        entries.append(
-            data.AddPostingEntry(posting, "Assets:Gifts:Amazon", transaction)
-        )
+        entries.append(data.AddPostingEntry(posting, "Assets:Gifts:Amazon", transaction))
 
     return entries
 

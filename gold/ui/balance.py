@@ -57,9 +57,7 @@ class PostingEditor(Screen):
             yield Label("Edit Posting", id="title")
             with self.conn.begin() as tx:
                 self.account = (
-                    tx.query(models.Account).one(id=self.posting.account_id)
-                    if self.posting.account_id
-                    else None
+                    tx.query(models.Account).one(id=self.posting.account_id) if self.posting.account_id else None
                 )
                 q = tx.query(models.Account).order_by("name")
                 accounts = list(q)
@@ -92,9 +90,7 @@ class PostingEditor(Screen):
                 validators=utils.CurrencyValidator(),
             )
             yield Label("Cost")
-            yield Input(
-                str(self.posting.cost_amount), id="cost_amount", validators=Number()
-            )
+            yield Input(str(self.posting.cost_amount), id="cost_amount", validators=Number())
             yield Input(
                 self.posting.cost_currency,
                 id="cost_currency",
@@ -311,11 +307,7 @@ def apply_postings_changes(
         else:
             old_posting = next(p for p in old if p.id == posting.id)
             if old_posting != posting:
-                updates = {
-                    posting._fields[i]: posting[i]
-                    for i in range(len(posting))
-                    if old_posting[i] != posting[i]
-                }
+                updates = {posting._fields[i]: posting[i] for i in range(len(posting)) if old_posting[i] != posting[i]}
                 if "account_id" in updates:
                     account_id = updates.pop("account_id")
                     account = tx.query(models.Account).one(id=account_id)
@@ -361,6 +353,7 @@ class BalanceScreen(TransactionScreen):
     def __init__(self, *args, **kwargs):
         self.logger = logging.getLogger("balance")
         self.skipped = set()
+        self.finished = False
         super().__init__(*args, **kwargs)
 
     def buttons(self):
@@ -382,9 +375,7 @@ class BalanceScreen(TransactionScreen):
                 .having("CAST(SUM(cost_amount) AS INT) != 0")
                 .order_by("timestamp")
             ):
-                transaction = list(
-                    tx.query(models.Posting).filter_by(transaction_id=p.transaction_id)
-                )
+                transaction = list(tx.query(models.Posting).filter_by(transaction_id=p.transaction_id))
                 if any(p.id in self.skipped for p in transaction):
                     continue
                 pending.append(transaction)
@@ -392,9 +383,7 @@ class BalanceScreen(TransactionScreen):
             # lone postings without transactions
             pending += [
                 [p]
-                for p in tx.query(models.Posting)
-                .filter_by(transaction_id=None)
-                .order_by("timestamp")
+                for p in tx.query(models.Posting).filter_by(transaction_id=None).order_by("timestamp")
                 if p.id not in self.skipped
             ]
 
@@ -430,9 +419,15 @@ class BalanceScreen(TransactionScreen):
             self.proposal = self.proposals.pop(0)
         elif self.suggest_proposals():
             self.proposal = self.proposals.pop(0)
-        else:  # done
+        else:  # done - close screen
+            self.finished = True
             super().transaction_done()
-            return
+            # reset
+            self.skipped = set()
+            if self.suggest_proposals():
+                self.proposal = self.proposals.pop(0)
+            else:
+                return
 
         self.postings = self.proposal.postings
 
@@ -448,9 +443,7 @@ class BalanceScreen(TransactionScreen):
         self.next_proposal()
 
 
-def balancing_posting(
-    postings: list[models.Posting], account: Optional[models.Account]
-):
+def balancing_posting(postings: list[models.Posting], account: Optional[models.Account]):
     total = utils.sum_cost_amount(postings)
     return models.Posting(
         id=None,

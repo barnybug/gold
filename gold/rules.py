@@ -12,17 +12,13 @@ class RuleError(ValueError):
     pass
 
 
-def apply(
-    rules: list[config.Rule], posting: models.Posting, account_name: str
-) -> models.Posting:
+def apply(rules: list[config.Rule], posting: models.Posting, account_name: str) -> models.Posting:
     for rule in rules:
         posting = apply_rule(rule, posting, account_name)
     return posting
 
 
-def apply_rule(
-    rule: config.Rule, posting: models.Posting, account_name: str
-) -> models.Posting:
+def apply_rule(rule: config.Rule, posting: models.Posting, account_name: str) -> models.Posting:
     previous = None
     for key, right in rule.items():
         if key in ("account", "description", "payee"):

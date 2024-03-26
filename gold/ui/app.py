@@ -59,13 +59,9 @@ class Account:
 
 def build_account_tree(tx: db.Transaction, closed: bool):
     # sum totals
-    tx.execute(
-        "SELECT account_id, currency, SUM(amount) AS total FROM postings GROUP BY account_id, currency"
-    )
+    tx.execute("SELECT account_id, currency, SUM(amount) AS total FROM postings GROUP BY account_id, currency")
     positions = {
-        account_id: Position(
-            {currency: Decimal(total) / 100 for _, currency, total in group}
-        )
+        account_id: Position({currency: Decimal(total) / 100 for _, currency, total in group})
         for account_id, group in itertools.groupby(tx, lambda row: row[0])
     }
 
@@ -122,9 +118,7 @@ class AccountsTree(Tree):
                 raise AccountsTree.RebuildTree()
 
             assert len(account.children) == len(tree_node.children)
-            for name, child_node in itertools.zip_longest(
-                account.children, tree_node.children
-            ):
+            for name, child_node in itertools.zip_longest(account.children, tree_node.children):
                 child_account = account.children[name]
                 values = [
                     utils.format_amount(value, currency)
@@ -286,9 +280,7 @@ class MainScreen(Screen):
             return [posting], posting
         with self.conn.begin() as tx:
             postings = list(
-                tx.query(models.Posting)
-                .filter_by(transaction_id=posting.transaction_id)
-                .order_by("amount")
+                tx.query(models.Posting).filter_by(transaction_id=posting.transaction_id).order_by("amount")
             )
             posting = next((p for p in postings if p.id == posting.id), None)
             return postings, posting
@@ -397,10 +389,7 @@ class MainScreen(Screen):
                 entries = [data.DeletePostingEntry(posting.key) for posting in postings]
                 description = (
                     "Delete "
-                    + ", ".join(
-                        f"{p.description!r} {p.currency} {p.amount}"
-                        for p in postings[:3]
-                    )
+                    + ", ".join(f"{p.description!r} {p.currency} {p.amount}" for p in postings[:3])
                     + ("…" if len(postings) > 3 else "")
                 )
                 journal = data.Journal.open(self.cfg)
@@ -467,9 +456,7 @@ class GoldApp(App):
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
-        self.run_worker(
-            self.action_imports(force=False), name="imports", exit_on_error=False
-        )
+        self.run_worker(self.action_imports(force=False), name="imports", exit_on_error=False)
         return super().compose()
 
     async def action_imports(self, force=True):
