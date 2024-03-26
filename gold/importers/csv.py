@@ -91,9 +91,7 @@ class Importer:
 
         ccfg = config.CSV()
         account_col = header.optional(ccfg.account or ["account"])
-        amount_col = header.optional(
-            ccfg.amount or ["amount", "number", "value", "credit"]
-        )
+        amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit"])
         currency_col = header.optional(ccfg.currency or ["currency"])
         cost_amount_col = header.optional(ccfg.cost_amount or ["cost_number"])
         cost_currency_col = header.optional(ccfg.cost_currency or ["cost_currency"])
@@ -104,9 +102,7 @@ class Importer:
         )
         payee_col = header.optional(ccfg.payee or ["payee"])
         txref_col = header.optional(ccfg.transaction or ["txref", "transaction", "tx"])
-        balance_col = header.optional(
-            ccfg.balance or ["balance", "accountbalance", "running balance"]
-        )
+        balance_col = header.optional(ccfg.balance or ["balance", "accountbalance", "running balance"])
 
         if debit_col is None and amount_col is None:
             raise MissingColumn("debit/credit/amount")
@@ -146,9 +142,7 @@ class Importer:
                     cost_currency = row[cost_currency_col]
                 else:
                     cost_currency = self.cfg.default_currency
-                cost_amount, cost_currency = utils.parse_value(
-                    row[cost_amount_col], cost_currency
-                )
+                cost_amount, cost_currency = utils.parse_value(row[cost_amount_col], cost_currency)
             else:
                 cost_amount, cost_currency = amount, currency
 
@@ -180,9 +174,7 @@ class Importer:
                 balance, currency = utils.parse_value(row[balance_col], currency)
                 balances[account_name].append(
                     (
-                        date.replace(hour=23, minute=59, second=59).astimezone(
-                            timezone.utc
-                        ),
+                        date.replace(hour=23, minute=59, second=59).astimezone(timezone.utc),
                         balance,
                         currency,
                     )

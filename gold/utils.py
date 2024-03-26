@@ -157,6 +157,7 @@ class CurrencyValidator(Validator):
             return self.success()
         return self.failure("Invalid currency")
 
+
 @dataclass
 class ImportStats:
     records: int = 0
@@ -190,15 +191,9 @@ class ImportStats:
         return f"{self.created}/{self.records} records ({self.earliest:%Y/%m/%d}-{self.latest:%Y/%m/%d})"
 
 
-def assertion_due(
-    tx: db.Transaction, account_name: str, now: datetime, currency: str | None = None
-) -> bool:
+def assertion_due(tx: db.Transaction, account_name: str, now: datetime, currency: str | None = None) -> bool:
     account = tx.query(models.Account).lookup(name=account_name)
-    q = (
-        tx.query(models.Assertion)
-        .filter_by(account_id=account.id)
-        .order_by("timestamp DESC")
-    )
+    q = tx.query(models.Assertion).filter_by(account_id=account.id).order_by("timestamp DESC")
     if currency:
         q = q.filter_by(currency=currency)
     last_assertion = q.first()

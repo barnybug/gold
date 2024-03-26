@@ -104,9 +104,7 @@ class Model(BaseModel):
             return
         for n in range(0, len(postings)):
             row = self._features(postings[n])
-            accounts = " ".join(
-                str(p.account_id) for i, p in enumerate(postings) if i != n
-            )
+            accounts = " ".join(str(p.account_id) for i, p in enumerate(postings) if i != n)
             yield row, accounts
 
     def _decode_y(self, y):

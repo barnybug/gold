@@ -42,9 +42,7 @@ class Importer(csv.Importer):
             self._archive(path, icfg, archive_name)
             return stats
         else:
-            raise csv.InvalidFormat(
-                f"Not valid ii csv import (columns: {header.columns})"
-            )
+            raise csv.InvalidFormat(f"Not valid ii csv import (columns: {header.columns})")
 
     def _process_balance(
         self,
@@ -59,9 +57,7 @@ class Importer(csv.Importer):
         qty_col = header.required("Qty")
 
         entries = []
-        timestamp = datetime.fromtimestamp(path.stat().st_ctime, timezone.utc).replace(
-            microsecond=0
-        )
+        timestamp = datetime.fromtimestamp(path.stat().st_ctime, timezone.utc).replace(microsecond=0)
         assert icfg.account
 
         for row in reader:
@@ -101,22 +97,14 @@ class Importer(csv.Importer):
         sedol_col = header.required("Sedol")
         ref_col = header.required("Reference")
 
-        symbol = (
-            row[symbol_col]
-            if row[symbol_col] != "n/a"
-            else row[sedol_col]
-            if row[sedol_col] != "n/a"
-            else None
-        )
+        symbol = row[symbol_col] if row[symbol_col] != "n/a" else row[sedol_col] if row[sedol_col] != "n/a" else None
         if "S Date " not in posting.description or not symbol:
             # process as default
             if symbol:
                 posting = posting._replace(payee=symbol)
             if posting.description.startswith("GROSS INTEREST"):
                 posting = posting._replace(payee="ii", description="Gross Interest")
-            return super()._create_entries(
-                header, row, posting, account_name, keys, txref
-            )
+            return super()._create_entries(header, row, posting, account_name, keys, txref)
 
         first = posting.description.split()[0]
         description = "Purchase" if posting.amount < 0 else "Sale"

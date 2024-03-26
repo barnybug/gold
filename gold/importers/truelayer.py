@@ -59,6 +59,7 @@ def make_transaction(row: dict):
     description = row["description"]
     meta = row["meta"]
     payee = None
+    # TODO: migrate to rules
     if provider_reference and re.sub(r"\s+", " ", provider_reference) == description:
         # Firstdirect
         description = provider_reference[18:]
@@ -139,14 +140,12 @@ class Source:
         await self.oauth_manager.get_access_token()
         self._save_state()
 
-        if not ("accounts" in self.state or "cards" in self.state) or force:
+        types = set(self.state) & set(["accounts", "cards"])
+        if not types or force:
             await self._update_accounts()
 
         entries = []
-        for typ in ("accounts", "cards"):
-            if typ not in self.state:
-                continue
-
+        for typ in types:
             for account_id, cfg in self.state[typ].items():
                 self.logger.info(f"Fetching {cfg['account']} ({account_id})")
                 transactions = await self._fetch_transactions(account_id, cfg, typ, False)
@@ -223,7 +222,12 @@ class Source:
 
     async def _update_accounts(self) -> None:
         self.logger.info("Fetching accounts and cards...")
-        for typ in ("accounts", "cards"):
+
+        types = set(self.state) & set(["accounts", "cards"])
+        if not types:
+            types = ("accounts", "cards")
+
+        for typ in types:
             url = f"https://api.truelayer.com/data/v1/{typ}"
             async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
                 r = await client.get(url, headers=await self._auth_headers())

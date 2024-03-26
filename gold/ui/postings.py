@@ -53,10 +53,7 @@ class PostingsTable(DataTable):
             row = max(len(self.postings) - 1, 0)
 
         with self.conn.begin() as tx:
-            rows = (
-                self.posting_row(tx, posting, i)
-                for i, posting in enumerate(self.postings)
-            )
+            rows = (self.posting_row(tx, posting, i) for i, posting in enumerate(self.postings))
             self.clear(True)
             self.setup_columns()
             self.add_rows(rows)
@@ -149,8 +146,7 @@ class JournalTable(PostingsTable):
                 (
                     i
                     for i, p in enumerate(self.postings)
-                    if p.timestamp < assertion.timestamp
-                    and p.currency == assertion.currency
+                    if p.timestamp < assertion.timestamp and p.currency == assertion.currency
                 ),
                 None,
             )
