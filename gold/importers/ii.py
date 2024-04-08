@@ -21,6 +21,16 @@ class StripBOM(codecs.StreamReader):
 
 
 class Importer(csv.Importer):
+    def _csv_config(self):
+        return config.CSV(
+            amount="credit",
+            currency="currency (total)",
+            date="date",
+            debit="debit",
+            description="description",
+            transaction="reference",
+        )
+
     def _open(self, path: Path):
         # II exports have a load of junk BOM markers throughout the file, so strip these out when reading.
         return StripBOM(path.open("rb"))
@@ -90,12 +100,10 @@ class Importer(csv.Importer):
         row,
         posting,
         account_name,
-        keys,
         txref,
     ):
         symbol_col = header.required("Symbol")
         sedol_col = header.required("Sedol")
-        ref_col = header.required("Reference")
 
         symbol = row[symbol_col] if row[symbol_col] != "n/a" else row[sedol_col] if row[sedol_col] != "n/a" else None
         if "S Date " not in posting.description or not symbol:
@@ -104,7 +112,7 @@ class Importer(csv.Importer):
                 posting = posting._replace(payee=symbol)
             if posting.description.startswith("GROSS INTEREST"):
                 posting = posting._replace(payee="ii", description="Gross Interest")
-            return super()._create_entries(header, row, posting, account_name, keys, txref)
+            return super()._create_entries(header, row, posting, account_name, txref)
 
         first = posting.description.split()[0]
         description = "Purchase" if posting.amount < 0 else "Sale"
@@ -128,7 +136,6 @@ class Importer(csv.Importer):
                 source_id=None,
             ),
         ]
-        txref = row[ref_col]
 
         entries = []
         for posting in postings:

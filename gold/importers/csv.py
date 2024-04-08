@@ -19,6 +19,8 @@ class Header:
         self.lookup = {s.lower(): i for i, s in enumerate(columns)}
 
     def optional(self, candidates):
+        if candidates is None:
+            return None
         if isinstance(candidates, str):
             candidates = [candidates.lower()]
         for c in candidates:
@@ -76,6 +78,9 @@ class Importer:
         self._archive(path, icfg, archive_name)
         return stats
 
+    def _csv_config(self):
+        return config.CSV()
+
     def _process_transactions(
         self,
         tx: db.Transaction,
@@ -86,10 +91,9 @@ class Importer:
     ):
         balances = defaultdict(list)
         account_check = set()
-        keys = set()
         journal = data.Journal.open(self.cfg)
 
-        ccfg = config.CSV()
+        ccfg = self._csv_config()
         account_col = header.optional(ccfg.account or ["account"])
         amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit"])
         currency_col = header.optional(ccfg.currency or ["currency"])
@@ -103,6 +107,7 @@ class Importer:
         payee_col = header.optional(ccfg.payee or ["payee"])
         txref_col = header.optional(ccfg.transaction or ["txref", "transaction", "tx"])
         balance_col = header.optional(ccfg.balance or ["balance", "accountbalance", "running balance"])
+        key_col = header.optional(ccfg.key)
 
         if debit_col is None and amount_col is None:
             raise MissingColumn("debit/credit/amount")
@@ -146,9 +151,13 @@ class Importer:
             else:
                 cost_amount, cost_currency = amount, currency
 
+            key = None
+            if key_col is not None:
+                key = data.hash_key(row[key_col])
+
             posting = models.Posting(
                 id=None,
-                key=None,
+                key=key,
                 account_id=None,
                 timestamp=date,
                 payee=payee,
@@ -165,7 +174,6 @@ class Importer:
                 row,
                 posting,
                 account_name,
-                keys,
                 txref,
             )
             entries.extend(results)
@@ -228,7 +236,6 @@ class Importer:
         row,
         posting,
         account_name,
-        keys,
         txref,
     ):
         return [data.AddPostingEntry(posting, account_name, txref)]
