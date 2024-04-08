@@ -25,6 +25,7 @@ class CSV:
     transaction: str | None = None
     balance: str | None = None
     dayfirst: bool = False
+    key: str | None = None
 
 
 @dataclass
