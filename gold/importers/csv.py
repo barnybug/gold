@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 import shutil
 
+from gold import rules
+
 from .. import config
 from .. import data
 from .. import db
@@ -169,6 +171,7 @@ class Importer:
                 transaction_id=None,
                 source_id=None,
             )
+            posting = rules.apply(self.cfg.rules, posting, account_name)
             results = self._create_entries(
                 header,
                 row,

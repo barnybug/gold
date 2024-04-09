@@ -33,8 +33,10 @@ class Balance:
     plugins: list[str]
 
 
-class Rule(dict):
-    pass
+@dataclass
+class Rule:
+    name: str
+    config: dict
 
 
 @dataclass
@@ -51,7 +53,7 @@ class Config:
     data: Path = "data"
     default_currency: str = "GBP"
     balance: Balance = None
-    rules: dict[str, dict] = field(default_factory=dict)
+    rules: list[Rule] = None
 
     def __post_init__(self):
         self.balance = Balance(**self.balance) if self.balance else Balance([])
@@ -59,6 +61,7 @@ class Config:
         self.documents = Path(self.documents).expanduser()
         self.importers = [Importer(**p) for p in self.importers]
         self.truelayer = Truelayer(**self.truelayer) if self.truelayer else None
+        self.rules = [Rule(name, cfg) for name, cfg in self.rules.items()] if self.rules else None
 
 
 def load():
