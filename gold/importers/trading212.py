@@ -29,9 +29,7 @@ class Importer(csv.Importer):
         notes = row[header.required("Notes")]
 
         if action in ("Deposit", "Interest on cash"):
-            if action == "Interest on cash":
-                posting = posting._replace(payee="Trading212")
-            elif action == "Deposit" and not notes.startswith("Transaction ID:"):
+            if action == "Deposit" and not notes.startswith("Transaction ID:"):
                 posting = posting._replace(description=notes)
             return super()._create_entries(header, row, posting, account_name, txref)
 

@@ -13,6 +13,7 @@ from typing import Any
 import urllib.parse
 import webbrowser
 
+from gold import rules
 import httpx
 from rich.pretty import pretty_repr
 
@@ -181,6 +182,7 @@ class Source:
                         cost_currency=trn.currency,
                         transaction_id=None,
                     )
+                    posting = rules.apply(self.cfg.rules, posting, cfg["account"])
                     entry = data.AddPostingEntry(posting, cfg["account"], transaction)
                     entries.append(entry)
 

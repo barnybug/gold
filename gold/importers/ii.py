@@ -110,8 +110,6 @@ class Importer(csv.Importer):
             # process as default
             if symbol:
                 posting = posting._replace(payee=symbol)
-            if posting.description.startswith("GROSS INTEREST"):
-                posting = posting._replace(payee="ii", description="Gross Interest")
             return super()._create_entries(header, row, posting, account_name, txref)
 
         first = posting.description.split()[0]

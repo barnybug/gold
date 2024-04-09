@@ -10,7 +10,7 @@ from gold.rules import apply
 
 
 def parse_rule(s: str) -> Rule:
-    return Rule(tomllib.loads(s))
+    return Rule("rule", tomllib.loads(s))
 
 
 truncated_payee = parse_rule(
@@ -95,7 +95,7 @@ def test_speed():
             payee=random.randbytes(10).hex(),
             description=random.randbytes(10).hex(),
         )
-        for i in range(1000)
+        for _ in range(1000)
     ]
     t1 = time.time()
     for posting in postings:
