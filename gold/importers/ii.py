@@ -28,7 +28,6 @@ class Importer(csv.Importer):
             date="date",
             debit="debit",
             description="description",
-            transaction="reference",
         )
 
     def _open(self, path: Path):
@@ -104,6 +103,7 @@ class Importer(csv.Importer):
     ):
         symbol_col = header.required("Symbol")
         sedol_col = header.required("Sedol")
+        ref_col = header.required("Reference")
 
         symbol = row[symbol_col] if row[symbol_col] != "n/a" else row[sedol_col] if row[sedol_col] != "n/a" else None
         if "S Date " not in posting.description or not symbol:
@@ -135,6 +135,8 @@ class Importer(csv.Importer):
             ),
         ]
 
+        if row[ref_col] != "n/a":
+            txref = row[ref_col]
         entries = []
         for posting in postings:
             entries.append(data.AddPostingEntry(posting, account_name, txref))
