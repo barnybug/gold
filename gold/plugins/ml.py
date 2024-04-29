@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 import itertools
 from functools import cache
 import logging
@@ -38,8 +39,12 @@ class BaseModel:
 
     @classmethod
     def load_or_train(cls, path: Path, tx):
+        expiry = datetime.now() - timedelta(days=30)
         if path.exists():
-            return cls.load(path)
+            if path.stat().st_ctime < expiry.timestamp():
+                logger.info("Retraining model as over 90 days old")
+            else:
+                return cls.load(path)
 
         model = cls.create_model()
         ret = cls(model)
