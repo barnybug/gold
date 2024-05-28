@@ -25,7 +25,7 @@ from .. import utils
 
 
 def format_iso_datetime(timestamp_s: float) -> str:
-    return datetime.datetime.utcfromtimestamp(int(timestamp_s)).isoformat()
+    return datetime.datetime.fromtimestamp(int(timestamp_s), datetime.UTC).isoformat()
 
 
 @dataclass
@@ -49,12 +49,12 @@ class Transaction:
 
 def make_transaction(row: dict):
     row["timestamp"] = utils.parse_timestamp(row["timestamp"])
-    row["amount"] = Decimal("%.02f" % row["amount"])
+    row["amount"] = Decimal("{:.2f}".format(row["amount"]))
     # Ensure credit cards set sign correctly
     sign = Decimal("1") if row["transaction_type"] == "CREDIT" else Decimal("-1")
     row["amount"] = row["amount"].copy_sign(sign)
     if bal := row.get("running_balance"):
-        row["running_balance"] = Decimal("%.02f" % bal["amount"])
+        row["running_balance"] = Decimal("{:.2f}".format(bal["amount"]))
         row["running_currency"] = bal["currency"]
     provider_reference = row["meta"].get("provider_reference")
     description = row["description"]
@@ -119,6 +119,7 @@ class Source:
             self._load_state()
         else:
             self.state = {}
+        assert self.cfg.truelayer
         self.oauth_manager = _OAuthManager(key, self.cfg.truelayer, self.logger, self.state)
 
     def _load_state(self):
