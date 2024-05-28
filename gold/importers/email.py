@@ -28,6 +28,8 @@ from ..plugins import ml
 
 
 def decimal_fixup(s: str) -> str:
+    if isinstance(s, Decimal):
+        return s
     # ChatGPT likes to include the £ as Decimal is anyOf number, string in the json schema
     return s.strip("£")
 
@@ -51,6 +53,7 @@ class Order(BaseModel):
     items: list[Item]
     total: Annotated[Decimal, BeforeValidator(decimal_fixup)]
     payments: list[Payment] | None
+    postage: Annotated[Decimal, BeforeValidator(decimal_fixup)] | None = None
 
 
 class ParseError(Exception):
@@ -109,7 +112,7 @@ Email:
         logger.info("Response: %s", pretty_repr(output))
         output["payee"] = payee(from_address)
         output["date"] = date
-        order = Order.parse_obj(output)
+        order = Order.model_validate(output)
         logger.debug("Order: %s", order)
         return order
 
@@ -359,7 +362,6 @@ class Importer:
 
 
 def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
-    item_total = sum(item.price for item in order.items)
     if order.payments:
         payments_total = sum(p.amount for p in order.payments)
         if order.total != payments_total:
@@ -372,6 +374,11 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
         payments = order.payments
     else:
         payments = []
+
+    postage = order.postage
+    if postage and len(order.items) == 1:
+        # For simplicity, add postage to single item order (eg ebay)
+        order.items[0].price += postage
 
     timestamp = order.date.astimezone(None).replace(tzinfo=None, microsecond=0)
     postings = [
@@ -394,16 +401,17 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
     transaction = uuid.uuid4().hex
     entries = [data.AddPostingEntry(posting, predict_account(posting), transaction) for posting in postings]
 
+    item_total = sum(item.price for item in order.items)
     if item_total != order.total:
         # discounted
         diff = item_total - order.total
-        account = "Expenses:FIXME" if diff.is_signed() else "Equity:Amazon:Promotion"
+        account = "Expenses:FIXME" if diff.is_signed() else "Equity:Promotions"
         posting = models.Posting(
             id=None,
             key=data.hash_key(f"{order.payee}/{order.order_id}/Promotion"),
             timestamp=timestamp,
             account_id=None,
-            payee="Amazon",
+            payee=order.payee,
             description="Promotion",
             amount=-diff,
             currency="GBP",

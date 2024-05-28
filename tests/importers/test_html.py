@@ -40,3 +40,11 @@ def test_ebay():
     expected = (parent / "ebay.txt").read_text()
     text = HTMLFilter.convert_html_to_text(html, ignore_classes=["hide-in-mobile"])
     assert text == expected
+
+
+def test_ebay2():
+    parent = Path(__file__).parent
+    html = (parent / "ebay2.html").read_text()
+    expected = (parent / "ebay2.txt").read_text()
+    text = HTMLFilter.convert_html_to_text(html, ignore_classes=["hide-in-mobile"])
+    assert text == expected

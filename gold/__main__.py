@@ -23,7 +23,7 @@ class Commands:
         with conn.begin() as tx:
             db.create_schema(tx)
 
-        mod = __import__("gold.importers.%s" % args.format, fromlist=["gold.importers"])
+        mod = __import__(f"gold.importers.{args.format}", fromlist=["gold.importers"])
         importer = mod.create(self.cfg)
         stats = importer.run(conn, sources=args.source)
         print(str(stats))
