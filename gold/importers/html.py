@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from itertools import groupby
 import re
 
 
@@ -19,7 +20,22 @@ class Data:
     value: str
 
 
+def clean_whitespace(text: str):
+    text = text.strip()
+    text = text.replace("\u200c", "").replace("\u00a0", " ")
+    text = re.sub(r"[\n ]{2,}", "\n", text)
+    return text
+
+
+def clean_duplicate_lines(text: str):
+    lines = text.split("\n")
+    unique_lines = (key for key, _ in groupby(lines))
+    return "\n".join(unique_lines)
+
+
 class HTMLFilter(HTMLParser):
+    IGNORED_TAGS = {"style"}
+
     def __init__(self, *args, **kwargs):
         self.stream = []
         super().__init__(*args, **kwargs)
@@ -41,6 +57,9 @@ class HTMLFilter(HTMLParser):
             classes = attrs["class"].split()
             return any(c for c in classes if c in ignore_classes)
 
+        def is_ignored_tag(tag):
+            return tag in cls.IGNORED_TAGS
+
         f = cls()
         f.feed(html)
         it = iter(f.stream)
@@ -54,7 +73,7 @@ class HTMLFilter(HTMLParser):
             match entity:
                 case Data(value):
                     text += value
-                case StartTag(_, attrs) if is_ignored(attrs):
+                case StartTag(tag, attrs) if is_ignored(attrs) or is_ignored_tag(tag):
                     # ignore inner content until closed
                     depth = 1
                     for entity in it:
@@ -74,7 +93,7 @@ class HTMLFilter(HTMLParser):
                 case EndTag("body"):
                     break
 
-        # Clean up whitespace
-        text = text.strip()
-        text = re.sub(r"[\n ]{2,}", "\n", text)
+        text = clean_whitespace(text)
+        text = clean_duplicate_lines(text)
+
         return text

@@ -164,6 +164,20 @@ def test_ebay_parsing1():
         quantity=10,
         name="WAGO 221-2411 Slim Inline Reusable Electrical Wire Block Cable Connector Compact",
         price=Decimal("5.25"),
-        sold_by="exampleseller",
+        sold_by=None,
+    )
+    assert order.items == [item]
+
+
+def test_ebay_parsing2():
+    text = (Path(__file__).parent / "ebay2.txt").read_text()
+    order = parse("ebay", text)
+    assert order
+    assert order.order_id == "08-00000-00002"
+    item = Item(
+        quantity=1,
+        name="Top Trumps Star Wars Starships 2006 Complete Deck",
+        price=Decimal("2.00"),
+        sold_by="gwarmon-22",
     )
     assert order.items == [item]
