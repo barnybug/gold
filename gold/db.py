@@ -5,7 +5,7 @@ from decimal import Decimal
 from functools import cache
 from pathlib import Path
 import sqlite3
-from typing import Generic, Iterable, NamedTuple, TypeVar, Type
+from typing import Generic, NamedTuple, TypeVar, Type
 
 
 class Connection:
@@ -366,6 +366,7 @@ CREATE TABLE IF NOT EXISTS assertions (
     currency TEXT NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings (key);
 CREATE VIEW IF NOT EXISTS pa AS
   SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.cost_amount, p.cost_currency,
   p.transaction_id, a.name as account_name
