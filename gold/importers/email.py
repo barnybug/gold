@@ -376,9 +376,13 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
         payments = []
 
     postage = order.postage
-    if postage and len(order.items) == 1:
-        # For simplicity, add postage to single item order (eg ebay)
-        order.items[0].price += postage
+    if postage:
+        if len(order.items) == 1:
+            # For simplicity, add postage to single item order (eg ebay)
+            order.items[0].price += postage
+        else:
+            item = Item(quantity=1, name="Postage", price=postage, sold_by=None)
+            order.items.append(item)
 
     timestamp = order.date.astimezone(None).replace(tzinfo=None, microsecond=0)
     postings = [
