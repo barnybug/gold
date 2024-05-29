@@ -61,7 +61,7 @@ class AddPostingEntry(NamedTuple):
     account: str
     transaction: Optional[str]
 
-    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
+    def apply(self, tx: db.Transaction, tx_lookup: dict):
         posting = self.posting
         # Lookup/create account
         account = tx.query(models.Account).lookup(name=self.account)
@@ -77,15 +77,14 @@ class AddPostingEntry(NamedTuple):
         posting = posting._replace(account_id=account.id, transaction_id=transaction_id)
         if posting.cost_amount is None:
             posting = posting._replace(cost_amount=posting.amount, cost_currency=posting.currency)
-        postings.append(posting)
-        return 0
+        return posting  # Batched by caller
 
 
 class UpdateTransactionEntry(NamedTuple):
     key: bytes
     transaction: str
 
-    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
+    def apply(self, tx: db.Transaction, tx_lookup: dict):
         posting = tx.query(models.Posting).first(key=self.key)
         if not posting:
             raise ValueError("Missing posting referenced in transaction")
@@ -108,7 +107,7 @@ class UpdateAccountEntry(NamedTuple):
     name: str
     updates: dict
 
-    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
+    def apply(self, tx: db.Transaction, tx_lookup: dict):
         account = tx.query(models.Account).lookup(name=self.name)
         account = account._replace(**self.updates)
         return tx.update(account, self.updates.keys())
@@ -118,7 +117,7 @@ class UpdatePostingEntry(NamedTuple):
     key: bytes
     updates: dict
 
-    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
+    def apply(self, tx: db.Transaction, tx_lookup: dict):
         posting = tx.query(models.Posting).one(key=self.key)
         updates = dict(self.updates)
         if "account" in updates:
@@ -132,7 +131,7 @@ class UpdatePostingEntry(NamedTuple):
 class DeletePostingEntry(NamedTuple):
     key: bytes
 
-    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
+    def apply(self, tx: db.Transaction, tx_lookup: dict):
         posting = tx.query(models.Posting).one(key=self.key)
         return tx.delete(posting)
 
@@ -141,7 +140,7 @@ class AddAssertionEntry(NamedTuple):
     assertion: models.Assertion
     account: str
 
-    def apply(self, tx: db.Transaction, tx_lookup: dict, postings: list[models.Posting]):
+    def apply(self, tx: db.Transaction, tx_lookup: dict):
         assertion = self.assertion
         account = tx.query(models.Account).lookup(name=self.account)
         tx.insert(assertion._replace(account_id=account.id))
@@ -162,7 +161,11 @@ class Log:
 
         rows = 0
         for entry in self.entries:
-            rows += entry.apply(tx, tx_lookup, postings)
+            result = entry.apply(tx, tx_lookup)
+            if isinstance(result, models.Posting):
+                postings.append(result)
+            else:
+                rows += result
 
         if postings:
             tx.bulk_insert(postings, or_ignore=False)
