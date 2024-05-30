@@ -6,6 +6,7 @@ from . import models
 
 
 logger = logging.getLogger("rules")
+logger.setLevel(logging.WARNING)  # rules are noisy!
 
 
 def match_regex(regex: str, s: str) -> re.Match | None:

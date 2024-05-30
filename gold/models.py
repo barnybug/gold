@@ -36,6 +36,7 @@ class Posting(NamedTuple):
     cost_currency: str
     transaction_id: Optional[int] = None
     source_id: Optional[int] = None
+    pending: bool = False
 
     def __str__(self) -> str:
         return f"""'{self.payee}' "{self.description}" {self.currency}{self.amount}"""

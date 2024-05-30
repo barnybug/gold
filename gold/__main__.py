@@ -157,7 +157,8 @@ def main():
     commands = Commands()
     parser = commands.create_parser()
     args = parser.parse_args()
-    configure_logging(args)
+    if args.func != commands.ui:  # UI configures the logging itself
+        configure_logging(args)
     args.func(args)
 
 

@@ -31,6 +31,7 @@ def format_iso_datetime(timestamp_s: float) -> str:
 @dataclass
 class Transaction:
     timestamp: datetime.datetime
+    pending: bool
     description: str
     transaction_type: str
     transaction_category: str
@@ -46,8 +47,37 @@ class Transaction:
     running_balance: Decimal | None = None
     running_currency: str | None = None
 
+    @property
+    def key(self):
+        if self.provider_transaction_id:
+            # Most providers provide an immutable transaction id
+            if self.meta.get("provider_category") == "EXCHANGE":
+                # Currency exchange transactions generate multiple postings for the same transaction
+                return data.hash_key(self.provider_transaction_id, self.currency)
+            else:
+                return data.hash_key(self.provider_transaction_id)
+        # Amex doesn't, so use mutable
+        return data.hash_key(self.transaction_id)
 
-def make_transaction(row: dict):
+    @property
+    def loose_key(self):
+        return data.hash_key(
+            self.timestamp.strftime("%Y-%m-%d"),
+            str(self.amount),
+        )
+
+
+def loose_key(posting: models.Posting):
+    # Date only, amount
+    # transaction id and payee are no invariant for Amex pending->confirmed
+    return data.hash_key(
+        posting.timestamp.strftime("%Y-%m-%d"),
+        str(posting.amount),
+    )
+
+
+def make_transaction(row: dict, pending: bool):
+    row["pending"] = pending
     row["timestamp"] = utils.parse_timestamp(row["timestamp"])
     row["amount"] = Decimal("{:.2f}".format(row["amount"]))
     # Ensure credit cards set sign correctly
@@ -109,6 +139,14 @@ class Importer:
 DEFAULT_TIMEOUT_CONFIG = httpx.Timeout(timeout=15.0)
 
 
+def write_transactions(transactions, key, pending):
+    """debugging"""
+    with open("transactions.jl", "a+") as f:
+        for t in transactions:
+            f.write(json.dumps({"pending": pending, "key": key, "transaction": t}, default=str))
+            f.write("\n")
+
+
 class Source:
     def __init__(self, cfg: config.Config, key: str):
         self.logger = logging.getLogger(f"truelayer.{key}")
@@ -149,41 +187,58 @@ class Source:
         entries = []
         for typ in types:
             for account_id, cfg in self.state[typ].items():
+                account = tx.query(models.Account).lookup(name=cfg["account"])
+
                 self.logger.info(f"Fetching {cfg['account']} ({account_id})")
-                transactions = await self._fetch_transactions(account_id, cfg, typ, False)
-                # Do NOT fetch pending transactions - they're subject to change which in all likelihood will
-                # create duplicates
+                pending = await self._fetch_transactions(account_id, cfg, typ, True)
+                pending = [trn for trn in pending if not trn.amount.is_zero()]  # Ignore card checks
+                pending_by_key = {trn.key: trn for trn in pending}
 
-                transactions.sort(key=lambda t: t.timestamp)
-                for trn in transactions:
-                    self.logger.debug(trn)
-                    transaction = None
-                    if trn.provider_transaction_id:
-                        # Most providers provide an immutable transaction id
-                        if trn.meta.get("provider_category") == "EXCHANGE":
-                            # Currency exchange transactions generate multiple postings for the same transaction
-                            transaction = trn.provider_transaction_id
-                            key = data.hash_key(trn.provider_transaction_id, trn.currency)
-                        else:
-                            key = data.hash_key(trn.provider_transaction_id)
+                confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
+                confirmed_by_key = {trn.key: trn for trn in confirmed}
+                confirmed_by_loose_key = {trn.loose_key: trn for trn in confirmed}
+
+                previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
+                self.logger.debug("%d previously pending transactions", len(previous_pending))
+
+                # Compare previous to current pending transactions
+                for posting in previous_pending:
+                    if posting.key in pending_by_key:
+                        self.logger.debug("Still pending (key match): %s", posting)
+                        del pending_by_key[posting.key]
+                        continue
+
+                    # No longer pending transactions:
+                    # - Has it become a confirmed transaction
+                    if ctrn := confirmed_by_key.get(posting.key):
+                        # Well behaved providers may be an easy match on key
+                        self.logger.debug("Exact match pending: %s => confirmed: %s", posting, ctrn)
+                        del confirmed_by_key[posting.key]
+                        entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
+                    elif ctrn := confirmed_by_loose_key.get(loose_key(posting)):
+                        # Less well behaved providers may be a loose match
+                        self.logger.debug("Loose match pending: %s => confirmed: %s", posting, ctrn)
+                        del confirmed_by_key[ctrn.key]
+                        entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
                     else:
-                        # Amex doesn't, so use mutable
-                        key = data.hash_key(trn.transaction_id)
+                        # Previously pending transaction gone
+                        self.logger.debug("Pending rescinded: %s", posting)
+                        entry = data.DeletePostingEntry(posting.key)
+                        entries.append(entry)
 
-                    posting = models.Posting(
-                        id=None,
-                        key=key,
-                        account_id=None,
-                        timestamp=trn.timestamp,
-                        payee=trn.payee,
-                        description=trn.description,
-                        amount=trn.amount,
-                        currency=trn.currency,
-                        cost_amount=trn.amount,
-                        cost_currency=trn.currency,
-                        transaction_id=None,
-                    )
-                    posting = rules.apply(self.cfg.rules, posting, cfg["account"])
+                # New transactions => AddPostingEntry
+                new_transactions = []
+                new_transactions.extend(pending_by_key.values())
+                new_transactions.extend(confirmed_by_key.values())
+                new_transactions.sort(key=lambda t: t.timestamp)
+                for trn in new_transactions:
+                    # self.logger.debug(trn)
+                    transaction = None
+                    if trn.meta.get("provider_category") == "EXCHANGE":
+                        # Pair currency exchange transactions automatically
+                        transaction = trn.provider_transaction_id
+
+                    posting = self.transaction_to_posting(trn, cfg["account"])
                     entry = data.AddPostingEntry(posting, cfg["account"], transaction)
                     entries.append(entry)
 
@@ -218,6 +273,37 @@ class Source:
         )
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         return utils.ImportStats.postings(postings, created)
+
+    def update_pending_entry(self, posting: models.Posting, trn: Transaction, account: str):
+        # Update a pending Posting to confirmed transaction
+        updates: dict[str, Any] = {"pending": False}
+        if posting.key != trn.key:
+            updates["key"] = trn.key
+        new_posting = self.transaction_to_posting(trn, account)
+        if posting.payee != new_posting.payee:
+            updates["payee"] = new_posting.payee
+        if posting.description != new_posting.description:
+            updates["description"] = new_posting.description
+        entry = data.UpdatePostingEntry(posting.key, updates)
+        return entry
+
+    def transaction_to_posting(self, trn: Transaction, account: str) -> models.Posting:
+        posting = models.Posting(
+            id=None,
+            key=trn.key,
+            account_id=None,
+            timestamp=trn.timestamp,
+            payee=trn.payee,
+            description=trn.description,
+            amount=trn.amount,
+            currency=trn.currency,
+            cost_amount=trn.amount,
+            cost_currency=trn.currency,
+            transaction_id=None,
+            pending=trn.pending,
+        )
+        posting = rules.apply(self.cfg.rules, posting, account)
+        return posting
 
     async def _auth_headers(self) -> dict[str, str]:
         token = await self.oauth_manager.get_access_token()
@@ -285,9 +371,12 @@ class Source:
             self.logger.error("Error fetching transactions: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
-        self.logger.info(f"Fetched {len(results)} transactions for " f'{account["account"]} ({account_id}).')
-        self.logger.debug("results:\n%s", pretty_repr(results))
-        transactions = [make_transaction(result) for result in results]
+        self.logger.info(
+            f"Fetched {len(results)} {'pending ' if is_pending else ''}transactions for "
+            f'{account["account"]} ({account_id}).'
+        )
+        # self.logger.debug("results:\n%s", pretty_repr(results))
+        transactions = [make_transaction(result, is_pending) for result in results]
         count = len(transactions)
         # Post filter, as some providers don't honour the from
         transactions = [t for t in transactions if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])]

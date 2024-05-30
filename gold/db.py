@@ -356,7 +356,8 @@ CREATE TABLE IF NOT EXISTS postings (
     currency TEXT NOT NULL,
     cost_amount DECIMALINT NOT NULL,
     cost_currency TEXT NOT NULL,
-    source_id INTEGER NULL
+    source_id INTEGER NULL,
+    pending BOOLEAN
 );
 CREATE TABLE IF NOT EXISTS assertions (
     id INTEGER PRIMARY KEY,
