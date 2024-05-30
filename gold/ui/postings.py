@@ -99,11 +99,12 @@ class PostingsTable(DataTable):
         pnext = self.postings[i + 1] if i < len(self.postings) - 1 else None
         if self.thread_marker:
             parts.append(thread_marker(previous, posting, pnext))
+        styles = ("grey53", "grey37") if posting.pending else ("bold", "normal")
         if posting.payee:
-            parts.append((posting.payee, "bold"))
+            parts.append((posting.payee, styles[0]))
             parts.append(" ")
         if posting.description:
-            parts.append(posting.description)
+            parts.append((posting.description, styles[1]))
         return [
             # Use Text explicitly to avoid parsing as markdown
             Text(posting.timestamp.strftime("%Y-%m-%d")),
