@@ -61,17 +61,18 @@ class Transaction:
 
     @property
     def loose_key(self):
-        return data.hash_key(
-            self.timestamp.strftime("%Y-%m-%d"),
-            str(self.amount),
-        )
+        return data.hash_key(self.timestamp.strftime("%Y-%m-%d"), str(self.amount))
+
+    def __str__(self) -> str:
+        return f"""'{self.payee}' "{self.description}" {self.currency}{self.amount}"""
 
 
-def loose_key(posting: models.Posting):
+def loose_key(posting: models.Posting, days: int):
     # Date only, amount
     # transaction id and payee are no invariant for Amex pending->confirmed
+    timestamp = posting.timestamp + datetime.timedelta(days=days)
     return data.hash_key(
-        posting.timestamp.strftime("%Y-%m-%d"),
+        timestamp.strftime("%Y-%m-%d"),
         str(posting.amount),
     )
 
@@ -173,7 +174,7 @@ class Source:
             if last_refresh := self.state.get("last_refresh"):
                 last_refresh = datetime.datetime.fromtimestamp(last_refresh)
                 age = datetime.datetime.now() - last_refresh
-                if age < datetime.timedelta(hours=12):
+                if age < datetime.timedelta(hours=8):
                     self.logger.info("Last refresh: %s, skipping", last_refresh)
                     return utils.ImportStats()
 
@@ -189,7 +190,7 @@ class Source:
             for account_id, cfg in self.state[typ].items():
                 account = tx.query(models.Account).lookup(name=cfg["account"])
 
-                self.logger.info(f"Fetching {cfg['account']} ({account_id})")
+                self.logger.debug(f"Fetching {cfg['account']} ({account_id})")
                 pending = await self._fetch_transactions(account_id, cfg, typ, True)
                 pending = [trn for trn in pending if not trn.amount.is_zero()]  # Ignore card checks
                 pending_by_key = {trn.key: trn for trn in pending}
@@ -198,28 +199,36 @@ class Source:
                 confirmed_by_key = {trn.key: trn for trn in confirmed}
                 confirmed_by_loose_key = {trn.loose_key: trn for trn in confirmed}
 
+                # write_transactions(pending, self.key, True)
+                # write_transactions(confirmed, self.key, True)
                 previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
                 self.logger.debug("%d previously pending transactions", len(previous_pending))
 
                 # Compare previous to current pending transactions
                 for posting in previous_pending:
                     if posting.key in pending_by_key:
-                        self.logger.debug("Still pending (key match): %s", posting)
+                        self.logger.debug("Still pending: %s", posting)
                         del pending_by_key[posting.key]
                         continue
 
                     # No longer pending transactions:
                     # - Has it become a confirmed transaction
-                    if ctrn := confirmed_by_key.get(posting.key):
-                        # Well behaved providers may be an easy match on key
-                        self.logger.debug("Exact match pending: %s => confirmed: %s", posting, ctrn)
-                        del confirmed_by_key[posting.key]
-                        entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
-                    elif ctrn := confirmed_by_loose_key.get(loose_key(posting)):
-                        # Less well behaved providers may be a loose match
-                        self.logger.debug("Loose match pending: %s => confirmed: %s", posting, ctrn)
-                        del confirmed_by_key[ctrn.key]
-                        entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
+                    # Well behaved providers may be a match on key
+                    # Less well behaved providers may be a loose match
+                    # Some providers update the transaction date when confirmed, so try loose keys for
+                    # a few next days to match the posted transaction date.
+                    for method, lookup, key in [
+                        ("exact", confirmed_by_key, posting.key),
+                        ("loose", confirmed_by_loose_key, loose_key(posting, 0)),
+                        ("loose+1", confirmed_by_loose_key, loose_key(posting, 1)),
+                        ("loose+2", confirmed_by_loose_key, loose_key(posting, 2)),
+                        ("loose+3", confirmed_by_loose_key, loose_key(posting, 3)),
+                    ]:
+                        if ctrn := lookup.get(key):
+                            self.logger.debug(f"Confirmed pending ({method}): %s => confirmed: %s", posting, ctrn)
+                            del confirmed_by_key[ctrn.key]
+                            entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
+                            break
                     else:
                         # Previously pending transaction gone
                         self.logger.debug("Pending rescinded: %s", posting)
