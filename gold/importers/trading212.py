@@ -26,9 +26,9 @@ class Importer(csv.Importer):
         txref,
     ):
         action = row[header.required("Action")]
-        notes = row[header.required("Notes")]
 
-        if action in ("Deposit", "Interest on cash"):
+        if action in ("Deposit", "Interest on cash", "Dividend (Dividend)"):
+            notes = row[header.required("Notes")]
             if action == "Deposit" and not notes.startswith("Transaction ID:"):
                 posting = posting._replace(description=notes)
             return super()._create_entries(header, row, posting, account_name, txref)
@@ -40,39 +40,39 @@ class Importer(csv.Importer):
 
         symbol = row[ticker_col] if row[ticker_col] else row[isin_col]
 
-        if action in ("Market buy", "Market sell"):
-            amount = posting.amount
-            units = Decimal(row[units_col])
-            if action == "Market buy":
-                amount = -amount
-            else:
-                units = -units
-
-            postings = [
-                posting._replace(cost_amount=amount, amount=amount, payee=symbol),
-                models.Posting(
-                    id=None,
-                    key=None,
-                    account_id=None,
-                    timestamp=posting.timestamp,
-                    payee=symbol,
-                    description=row[name_col],
-                    amount=units,
-                    currency=symbol,
-                    cost_amount=-amount,
-                    cost_currency=posting.currency,
-                    transaction_id=None,
-                    source_id=None,
-                ),
-            ]
-
-            entries = []
-            for posting in postings:
-                entries.append(data.AddPostingEntry(posting, account_name, txref))
-
-            return entries
-        else:
+        if action not in ("Market buy", "Market sell"):
             raise csv.InvalidFormat(f"Unhandled transaction {posting.description} t212 import")
+
+        amount = posting.amount
+        units = Decimal(row[units_col])
+        if action == "Market buy":
+            amount = -amount
+        else:
+            units = -units
+
+        postings = [
+            posting._replace(cost_amount=amount, amount=amount, payee=symbol),
+            models.Posting(
+                id=None,
+                key=None,
+                account_id=None,
+                timestamp=posting.timestamp,
+                payee=symbol,
+                description=row[name_col],
+                amount=units,
+                currency=symbol,
+                cost_amount=-amount,
+                cost_currency=posting.currency,
+                transaction_id=None,
+                source_id=None,
+            ),
+        ]
+
+        entries = []
+        for posting in postings:
+            entries.append(data.AddPostingEntry(posting, account_name, txref))
+
+        return entries
 
 
 def create(cfg: config.Config):

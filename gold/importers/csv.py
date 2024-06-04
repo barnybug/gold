@@ -248,7 +248,7 @@ class Importer:
 
         source = Path(cfg.source).expanduser()
         for path in source.parent.glob(source.name):
-            self.logger.info("Importing '%s'", path)
+            self.logger.debug("Importing '%s'", path)
             with conn.begin() as tx:
                 stats = self.process(tx, path, cfg)
             total_stats += stats
