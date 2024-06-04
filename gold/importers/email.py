@@ -10,7 +10,7 @@ from pathlib import Path
 import logging
 import re
 from decimal import Decimal
-from pydantic import BaseModel, BeforeValidator
+from pydantic import BaseModel, AfterValidator
 
 
 import dateutil.parser
@@ -27,23 +27,21 @@ from .. import utils
 from ..plugins import ml
 
 
-def decimal_fixup(s: str) -> str:
-    if isinstance(s, Decimal):
-        return s
-    # ChatGPT likes to include the £ as Decimal is anyOf number, string in the json schema
-    return s.strip("£")
+def decimal_fixup(f: float) -> Decimal:
+    # For the purposes of the schema these are floats to ensure gpt-3.5 produces valid numbers, actually Decimals
+    return Decimal(f).quantize(Decimal("0.01"))
 
 
 class Item(BaseModel):
     quantity: int
     name: str
-    price: Annotated[Decimal, BeforeValidator(decimal_fixup)]
+    price: Annotated[float, AfterValidator(decimal_fixup)]
     sold_by: str | None
 
 
 class Payment(BaseModel):
     method: str
-    amount: Annotated[Decimal, BeforeValidator(decimal_fixup)]
+    amount: Annotated[float, AfterValidator(decimal_fixup)]
 
 
 class Order(BaseModel):
@@ -51,9 +49,9 @@ class Order(BaseModel):
     order_id: str
     date: datetime.datetime
     items: list[Item]
-    total: Annotated[Decimal, BeforeValidator(decimal_fixup)]
+    total: Annotated[float, AfterValidator(decimal_fixup)]
     payments: list[Payment] | None
-    postage: Annotated[Decimal, BeforeValidator(decimal_fixup)] | None = None
+    postage: Annotated[float, AfterValidator(decimal_fixup)] | None = None
 
 
 class ParseError(Exception):
@@ -84,7 +82,7 @@ class OpenAIOrderParser:
         for i in range(10):
             try:
                 return await openai.ChatCompletion.acreate(
-                    model="gpt-3.5-turbo-0613",
+                    model="gpt-3.5-turbo",
                     messages=[{"role": "user", "content": prompt}],
                     functions=[self.function],
                     function_call="auto",
@@ -272,7 +270,7 @@ class Importer:
         total_stats = utils.ImportStats()
 
         path = Path(cfg.source).expanduser()
-        self.logger.info("Importing '%s'", path)
+        self.logger.debug("Importing '%s'", path)
         with conn.begin() as tx:
             stats = await self.process(tx, Path(path), cfg)
         total_stats = stats
