@@ -59,9 +59,9 @@ class LogsScreen(Screen, logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         """Invoked by logging."""
         text = Text.assemble(
-            (record.levelname, self.LEVEL_COLOUR[record.levelno]),
+            (f"{record.levelname:5s}", self.LEVEL_COLOUR[record.levelno]),
             " ",
-            (record.name, "sea_green3"),
+            (f"{record.name:12s}", "sea_green3"),
             " ",
             self.format(record),
         )

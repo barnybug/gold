@@ -28,6 +28,8 @@ def transaction(query):
 
 
 class BaseModel:
+    EXPIRY_DAYS = 30
+
     def __init__(self, model: Pipeline):
         self.model = model
 
@@ -39,10 +41,10 @@ class BaseModel:
 
     @classmethod
     def load_or_train(cls, path: Path, tx):
-        expiry = datetime.now() - timedelta(days=30)
+        expiry = datetime.now() - timedelta(days=cls.EXPIRY_DAYS)
         if path.exists():
             if path.stat().st_ctime < expiry.timestamp():
-                logger.info("Retraining model as over 90 days old")
+                logger.info("Retraining model as over %d days old", cls.EXPIRY_DAYS)
             else:
                 return cls.load(path)
 
@@ -85,6 +87,7 @@ class BaseModel:
     def predict(self, posting: models.Posting):
         row = self._features(posting)
         y = self.model.predict([row])
+        logger.debug("Predicting: %s => %s", posting, y)
         return self._decode_y(y)
 
     def save_model(self, path):

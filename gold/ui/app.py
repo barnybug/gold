@@ -203,11 +203,11 @@ class SearchInput(Input):
 class MainScreen(Screen):
     BINDINGS = [
         ("a", "add_transaction", "Add transaction"),
-        ("b", "push_screen('balance')", "Balance screen"),
+        ("b", "app.push_screen('balance')", "Balance screen"),
         ("c", "copy_transaction", "Copy transaction"),
         ("d", "delete_transaction", "Delete transaction"),
         ("e", "edit_transaction", "Edit transaction"),
-        ("m", "push_screen('accounts')", "Accounts screen"),
+        ("m", "app.push_screen('accounts')", "Accounts screen"),
         ("/", "search", "Search"),
         ("x", "toggle_closed", "Toggle closed accounts"),
         ("escape", "escape", "Clear filters"),
@@ -433,6 +433,7 @@ def configure_logging():
         level=logging.DEBUG,
         handlers=[textual_handler, logs_screen],
     )
+    logging.getLogger("httpx").setLevel(logging.INFO)
 
 
 class GoldApp(App):
