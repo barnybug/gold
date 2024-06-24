@@ -150,7 +150,7 @@ def write_transactions(transactions, key, pending):
 
 class Source:
     def __init__(self, cfg: config.Config, key: str):
-        self.logger = logging.getLogger(f"truelayer.{key}")
+        self.logger = logging.getLogger(key)
         self.cfg = cfg
         self.key = key
         self.state_path = cfg.data / f"truelayer.{key}.state"
@@ -175,7 +175,7 @@ class Source:
                 last_refresh = datetime.datetime.fromtimestamp(last_refresh)
                 age = datetime.datetime.now() - last_refresh
                 if age < datetime.timedelta(hours=8):
-                    self.logger.info("Last refresh: %s, skipping", last_refresh)
+                    self.logger.info("Skipping (Last refresh: %s)", last_refresh)
                     return utils.ImportStats()
 
         await self.oauth_manager.get_access_token()
@@ -202,7 +202,13 @@ class Source:
                 # write_transactions(pending, self.key, True)
                 # write_transactions(confirmed, self.key, True)
                 previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
-                self.logger.debug("%d previously pending transactions", len(previous_pending))
+                self.logger.info(
+                    "%s: %d confirmed, %d pending, %d previous pending",
+                    cfg["account"],
+                    len(confirmed),
+                    len(pending),
+                    len(previous_pending),
+                )
 
                 # Compare previous to current pending transactions
                 for posting in previous_pending:
@@ -319,11 +325,10 @@ class Source:
         return {"Authorization": f"Bearer {token}"}
 
     async def _update_accounts(self) -> None:
-        self.logger.info("Fetching accounts and cards...")
-
         types = set(self.state) & set(["accounts", "cards"])
         if not types:
             types = ("accounts", "cards")
+        self.logger.info("Fetching %s...", " and ".join(types))
 
         for typ in types:
             url = f"https://api.truelayer.com/data/v1/{typ}"
@@ -380,10 +385,6 @@ class Source:
             self.logger.error("Error fetching transactions: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
-        self.logger.info(
-            f"Fetched {len(results)} {'pending ' if is_pending else ''}transactions for "
-            f'{account["account"]} ({account_id}).'
-        )
         # self.logger.debug("results:\n%s", pretty_repr(results))
         transactions = [make_transaction(result, is_pending) for result in results]
         count = len(transactions)
