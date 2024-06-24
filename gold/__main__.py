@@ -6,6 +6,7 @@ import tempfile
 
 from rich import print
 from rich.logging import RichHandler
+from textual_serve.server import Server
 
 from . import checks
 from . import config
@@ -58,6 +59,10 @@ class Commands:
         app = GoldApp()
         app.run()
 
+    def web(self, args):
+        server = Server("textual run gold.ui.app:GoldApp")
+        server.serve()
+
     def create_parser(self):
         parser = argparse.ArgumentParser()
         parser.add_argument(
@@ -85,6 +90,9 @@ class Commands:
         journal_subparsers.add_parser("rebuild")
         journal_drop_parser = journal_subparsers.add_parser("drop")
         journal_drop_parser.add_argument("id", nargs="+")
+
+        web_parser = subparsers.add_parser("web")
+        web_parser.set_defaults(func=self.web)
 
         ui_parser = subparsers.add_parser("ui")
         ui_parser.set_defaults(func=self.ui)
