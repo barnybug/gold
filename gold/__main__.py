@@ -3,6 +3,7 @@ import logging
 from pathlib import Path
 import shutil
 import tempfile
+import webbrowser
 
 from rich import print
 from rich.logging import RichHandler
@@ -60,6 +61,7 @@ class Commands:
         app.run()
 
     def web(self, args):
+        webbrowser.open("http://localhost:8000")
         server = Server("textual run gold.ui.app:GoldApp")
         server.serve()
 
