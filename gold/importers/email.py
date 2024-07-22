@@ -27,6 +27,9 @@ from .. import utils
 from ..plugins import ml
 
 
+MODEL = "gpt-4o-mini"
+
+
 def decimal_fixup(f: float) -> Decimal:
     # For the purposes of the schema these are floats to ensure gpt-3.5 produces valid numbers, actually Decimals
     return Decimal(f).quantize(Decimal("0.01"))
@@ -82,7 +85,7 @@ class OpenAIOrderParser:
         for i in range(10):
             try:
                 return await openai.ChatCompletion.acreate(
-                    model="gpt-3.5-turbo",
+                    model=MODEL,
                     messages=[{"role": "user", "content": prompt}],
                     functions=[self.function],
                     function_call="auto",
