@@ -32,12 +32,17 @@ class Plugin:
             for others in others_list
             if earliest <= others[0].timestamp <= latest
         ]
+        seen = set()
         for n in range(1, min(len(candidates), self.LIMIT) + 1):
             for combination in itertools.combinations(candidates, n):
-                total = sum(value for _, value in combination)
+                values = tuple(value for _, value in combination)
+                if values in seen:  # Avoid producing duplicate solutions with multiple identical transactions
+                    continue
+                seen.add(values)
+                total = sum(values)
                 if total == amount:
                     # flatten list of lists
-                    yield [p for c in combination for p in c[0]]
+                    yield [p for c, _ in combination for p in c]
 
         return []
 
