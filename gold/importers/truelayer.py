@@ -1,4 +1,5 @@
 import asyncio
+from collections import defaultdict
 import datetime
 from dataclasses import dataclass
 from decimal import Decimal
@@ -195,9 +196,12 @@ class Source:
                 pending = [trn for trn in pending if not trn.amount.is_zero()]  # Ignore card checks
                 pending_by_key = {trn.key: trn for trn in pending}
 
+                # Loose key could duplicate, so values should be a list
                 confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
-                confirmed_by_key = {trn.key: trn for trn in confirmed}
-                confirmed_by_loose_key = {trn.loose_key: trn for trn in confirmed}
+                confirmed_by_key = {trn.key: [trn] for trn in confirmed}
+                confirmed_by_loose_key = defaultdict(list)
+                for trn in confirmed:
+                    confirmed_by_loose_key[trn.loose_key].append(trn)
 
                 # write_transactions(pending, self.key, True)
                 # write_transactions(confirmed, self.key, True)
@@ -230,7 +234,8 @@ class Source:
                         ("loose+2", confirmed_by_loose_key, loose_key(posting, 2)),
                         ("loose+3", confirmed_by_loose_key, loose_key(posting, 3)),
                     ]:
-                        if ctrn := lookup.get(key):
+                        if ctrns := lookup.get(key):
+                            ctrn = ctrns.pop(0)
                             self.logger.debug(f"Confirmed pending ({method}): %s => confirmed: %s", posting, ctrn)
                             del confirmed_by_key[ctrn.key]
                             entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
@@ -244,7 +249,7 @@ class Source:
                 # New transactions => AddPostingEntry
                 new_transactions = []
                 new_transactions.extend(pending_by_key.values())
-                new_transactions.extend(confirmed_by_key.values())
+                new_transactions.extend(value for values in confirmed_by_key.values() for value in values)
                 new_transactions.sort(key=lambda t: t.timestamp)
                 for trn in new_transactions:
                     # self.logger.debug(trn)
