@@ -95,7 +95,7 @@ class Importer:
         account_check = set()
         journal = data.Journal.open(self.cfg)
 
-        ccfg = self._csv_config()
+        ccfg = icfg.csv or self._csv_config()
         account_col = header.optional(ccfg.account or ["account"])
         amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit"])
         currency_col = header.optional(ccfg.currency or ["currency"])
@@ -103,10 +103,10 @@ class Importer:
         cost_currency_col = header.optional(ccfg.cost_currency or ["cost_currency"])
         date_col = header.required(ccfg.date or ["date", "transactiondate"])
         debit_col = header.optional(ccfg.debit or ["debit"])
-        description_col = header.required(
-            ccfg.description or ["description", "details"],
-        )
+        description_col = header.optional(ccfg.description or ["description", "details"])
         payee_col = header.optional(ccfg.payee or ["payee"])
+        if description_col is None and payee_col is None:
+            raise MissingColumn("at least one of description or payee required")
         txref_col = header.optional(ccfg.transaction or ["txref", "transaction", "tx"])
         balance_col = header.optional(ccfg.balance or ["balance", "accountbalance", "running balance"])
         key_col = header.optional(ccfg.key)
@@ -130,7 +130,7 @@ class Importer:
             date = utils.parse_timestamp(row[date_col])
             payee = row[payee_col] if payee_col is not None else None
             txref = row[txref_col] if txref_col is not None else None
-            description = row[description_col]
+            description = row[description_col] if description_col is not None else None
 
             if currency_col is not None:
                 currency = row[currency_col]
@@ -141,6 +141,8 @@ class Importer:
                 amount = amount.copy_negate()
             elif amount_col is not None:
                 amount, currency = utils.parse_value(row[amount_col], currency)
+                if ccfg.negate:
+                    amount = amount.copy_negate()
             else:
                 raise MissingColumn("amount")
 
@@ -152,6 +154,8 @@ class Importer:
                 cost_amount, cost_currency = utils.parse_value(row[cost_amount_col], cost_currency)
             else:
                 cost_amount, cost_currency = amount, currency
+            if ccfg.negate:
+                cost_amount = cost_amount.copy_negate()
 
             key = None
             if key_col is not None:
