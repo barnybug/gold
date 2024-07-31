@@ -4,14 +4,6 @@ import tomllib
 
 
 @dataclass
-class Importer:
-    module: str
-    source: str
-    account: str | None = None
-    archive: bool = False
-
-
-@dataclass
 class CSV:
     date: str | None = None
     description: str | None = None
@@ -26,6 +18,19 @@ class CSV:
     balance: str | None = None
     dayfirst: bool = False
     key: str | None = None
+    negate: bool = False
+
+
+@dataclass
+class Importer:
+    module: str
+    source: str
+    account: str | None = None
+    archive: bool = False
+    csv: CSV | None = None
+
+    def __post_init__(self):
+        self.csv = CSV(**self.csv) if self.csv else None
 
 
 @dataclass
