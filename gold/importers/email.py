@@ -15,7 +15,6 @@ from pydantic import BaseModel, AfterValidator
 
 import dateutil.parser
 import openai
-import openai.error
 from rich.pretty import pretty_repr
 
 from . import html
@@ -54,7 +53,7 @@ class Order(BaseModel):
     items: list[Item]
     total: Annotated[float, AfterValidator(decimal_fixup)]
     payments: list[Payment] | None
-    postage: Annotated[float, AfterValidator(decimal_fixup)] | None = None
+    postage: Annotated[float, AfterValidator(decimal_fixup)] | None
 
 
 class ParseError(Exception):
@@ -71,11 +70,30 @@ class Model(ml.BaseModel):
         return int(y[0])
 
 
+def fix_object(obj):
+    # Fixes for limited schema support with openai strict output
+    obj["additionalProperties"] = False
+    for prop in obj["properties"].values():
+        prop.pop("format", None)
+
+
+def order_schema():
+    schema = Order.model_json_schema()
+    fix_object(schema)
+    for value in schema["$defs"].values():
+        fix_object(value)
+    return schema
+
+
 class OpenAIOrderParser:
-    function = {
-        "name": "order_extract",
-        "description": "Extracts order information from emails",
-        "parameters": Order.model_json_schema(),
+    tool = {
+        "type": "function",
+        "function": {
+            "name": "order_extract",
+            "description": "Extracts order information from emails",
+            "parameters": order_schema(),
+            "strict": True,
+        },
     }
 
     def __init__(self) -> None:
@@ -83,15 +101,16 @@ class OpenAIOrderParser:
 
     async def call(self, prompt: str):
         for i in range(10):
+            client = openai.AsyncOpenAI()
             try:
-                return await openai.ChatCompletion.acreate(
+                return await client.chat.completions.create(
                     model=MODEL,
                     messages=[{"role": "user", "content": prompt}],
-                    functions=[self.function],
-                    function_call="auto",
+                    tools=[self.tool],
+                    tool_choice="required",
                     temperature=0,
                 )
-            except openai.error.RateLimitError:
+            except openai.RateLimitError:
                 if i == 9:
                     raise
                 await asyncio.sleep(2**i)
@@ -109,8 +128,9 @@ Email:
 """
         response = await self.call(prompt)
         message = response.choices[0].message
-        output = json.loads(message["function_call"]["arguments"])
-        logger.info("Response: %s", pretty_repr(output))
+        logger.info("Response: %s", pretty_repr(message))
+        output = json.loads(message.tool_calls[0].function.arguments)
+        # logger.info("Response: %s", pretty_repr(output))
         output["payee"] = payee(from_address)
         output["date"] = date
         order = Order.model_validate(output)

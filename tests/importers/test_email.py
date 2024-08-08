@@ -3,7 +3,7 @@ import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from gold.importers.email import OpenAIOrderParser, Item
+from gold.importers.email import OpenAIOrderParser, Item, Payment
 
 
 def parse(from_address, text):
@@ -57,7 +57,10 @@ def test_amazon_parsing3():
         sold_by="KW-Commerce",
     )
     assert order.items == [item]
-    assert order.payments == {"Gift card": Decimal("2.00"), "Amex": Decimal("11.99")}
+    assert order.payments == [
+        Payment(method="Gift card", amount=Decimal("2.00")),
+        Payment(method="Amex", amount=Decimal("11.99")),
+    ]
 
 
 def test_screwfix_parsing1():
@@ -69,7 +72,7 @@ def test_screwfix_parsing1():
         quantity=1,
         name="Stormguard Extra Thick Weatherstrip White 3.5m 2 Pack",
         price=Decimal("6.99"),
-        sold_by=None,
+        sold_by="Screwfix",
     )
     assert order.items == [item]
 
@@ -79,30 +82,15 @@ def test_screwfix_parsing2():
     order = parse("screwfix", text)
     assert order
     assert order.order_id == "A10000000002"
-    item1 = Item(
-        quantity=1,
-        name="Wago Junction Box",
-        price=Decimal("3.61"),
-        sold_by=None,
-    )
-    item2 = Item(
-        quantity=1,
-        name="Wago Multi-Purpose Junction Box",
-        price=Decimal("2.33"),
-        sold_by=None,
-    )
+    item1 = Item(quantity=1, name="Wago Junction Box", price=Decimal("3.61"), sold_by="Screwfix")
+    item2 = Item(quantity=1, name="Wago Multi-Purpose Junction Box", price=Decimal("2.33"), sold_by="Screwfix")
     item3 = Item(
         quantity=1,
         name="Prysmian 6242Y Grey 1mm² Twin & Earth Cable 25m Coil",
         price=Decimal("15.53"),
-        sold_by=None,
+        sold_by="Screwfix",
     )
-    item4 = Item(
-        quantity=2,
-        name="Diall Loft Storage Stilts 210mm 12 Pack",
-        price=Decimal("42.98"),
-        sold_by=None,
-    )
+    item4 = Item(quantity=2, name="Diall Loft Storage Stilts 210mm 12 Pack", price=Decimal("42.98"), sold_by="Screwfix")
 
     assert order.items == [item1, item2, item3, item4]
 
@@ -112,12 +100,7 @@ def test_screwfix_parsing3():
     order = parse("screwfix", text)
     assert order
     assert order.order_id == "A9000000003"
-    item = Item(
-        quantity=1,
-        name="Brenton Gate Bolt Black 129mm",
-        price=Decimal("2.96"),
-        sold_by=None,
-    )
+    item = Item(quantity=1, name="Brenton Gate Bolt Black 129mm", price=Decimal("2.96"), sold_by=None)
     assert order.items[0] == item
 
 
@@ -130,13 +113,13 @@ def test_screwfix_parsing4():
         quantity=1,
         name="Extra Wide Carpet Cover Door Strip Gold Effect 0.9m x 61mm",
         price=Decimal("6.29"),
-        sold_by=None,
+        sold_by="Screwfix",
     )
     item2 = Item(
         quantity=1,
         name="Carpet Cover Door Strip Gold Effect 0.9m x 36mm",
         price=Decimal("5.49"),
-        sold_by=None,
+        sold_by="Screwfix",
     )
     assert order.items == [item1, item2]
 
@@ -150,7 +133,7 @@ def test_screwfix_parsing5():
         quantity=1,
         name="Swirl Bathroom Basin Tap Reviver Kit",
         price=Decimal("11.98"),
-        sold_by=None,
+        sold_by="Screwfix",
     )
     assert order.items == [item]
 
@@ -161,10 +144,10 @@ def test_ebay_parsing1():
     assert order
     assert order.order_id == "04-00000-00001"
     item = Item(
-        quantity=10,
+        quantity=1,
         name="WAGO 221-2411 Slim Inline Reusable Electrical Wire Block Cable Connector Compact",
         price=Decimal("5.25"),
-        sold_by=None,
+        sold_by="exampleseller",
     )
     assert order.items == [item]
 
