@@ -4,7 +4,7 @@ import email
 import json
 import mailbox
 import os
-from typing import Annotated
+from typing import Annotated, cast
 import uuid
 from pathlib import Path
 import logging
@@ -49,7 +49,7 @@ class Payment(BaseModel):
 class Order(BaseModel):
     payee: str
     order_id: str
-    date: datetime.datetime
+    date: str
     items: list[Item]
     total: Annotated[float, AfterValidator(decimal_fixup)]
     payments: list[Payment] | None
@@ -103,11 +103,10 @@ class OpenAIOrderParser:
         for i in range(10):
             client = openai.AsyncOpenAI()
             try:
-                return await client.chat.completions.create(
+                return await client.beta.chat.completions.parse(
                     model=MODEL,
                     messages=[{"role": "user", "content": prompt}],
-                    tools=[self.tool],
-                    tool_choice="required",
+                    response_format=Order,
                     temperature=0,
                 )
             except openai.RateLimitError:
@@ -129,11 +128,12 @@ Email:
         response = await self.call(prompt)
         message = response.choices[0].message
         logger.info("Response: %s", pretty_repr(message))
-        output = json.loads(message.tool_calls[0].function.arguments)
-        # logger.info("Response: %s", pretty_repr(output))
-        output["payee"] = payee(from_address)
-        output["date"] = date
-        order = Order.model_validate(output)
+        order = cast(Order, message.parsed)
+        order.payee = payee(from_address)
+        for item in order.items:
+            if item.sold_by is None:
+                item.sold_by = payee(from_address)
+        order.date = date
         logger.debug("Order: %s", order)
         return order
 

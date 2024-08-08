@@ -99,7 +99,7 @@ def test_screwfix_parsing3():
     order = parse("screwfix", text)
     assert order
     assert order.order_id == "A9000000003"
-    item = Item(quantity=1, name="Brenton Gate Bolt Black 129mm", price=Decimal("2.96"), sold_by=None)
+    item = Item(quantity=1, name="Brenton Gate Bolt Black 129mm", price=Decimal("2.96"), sold_by="Screwfix")
     assert order.items[0] == item
 
 
