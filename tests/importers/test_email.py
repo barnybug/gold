@@ -3,15 +3,14 @@ import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from gold.importers.email import OpenAIOrderParser, Item, Payment
+from gold.importers.email import OpenAIOrderParser, Order, Item, Payment
 
 
-def parse(from_address, text):
+def parse(from_address, text) -> Order:
     parser = OpenAIOrderParser()
     # parser = SimpleOrderParser()
     order = parser.parse(datetime.datetime(2023, 1, 1), from_address, text)
-    if asyncio.iscoroutine(order):
-        order = asyncio.run(order)
+    order = asyncio.run(order)
     return order
 
 

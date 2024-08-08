@@ -52,7 +52,8 @@ SELECT similar.id, similar.transaction_id
             )
             others = list(others)
             for other in others:
-                amount = -posting.amount if len(others) == 1 else other.amount
+                amount = -posting.cost_amount if len(others) == 1 else other.amount
+                currency = other.cost_currency if len(others) == 1 else other.currency
                 p = models.Posting(
                     id=None,
                     key=None,
@@ -61,9 +62,9 @@ SELECT similar.id, similar.transaction_id
                     payee=other.payee,
                     description=other.description,
                     amount=amount,
-                    currency=other.currency,
+                    currency=currency,
                     cost_amount=amount,
-                    cost_currency=other.cost_currency,
+                    cost_currency=currency,
                 )
                 postings.append(p)
             yield postings
