@@ -154,8 +154,8 @@ class Plugin:
                 timestamp=posting.timestamp,
                 payee=posting.payee,
                 description=posting.description,
-                amount=-posting.amount,
-                currency=posting.currency,
+                amount=-posting.cost_amount,
+                currency=posting.cost_currency,
                 cost_amount=-posting.cost_amount,
                 cost_currency=posting.cost_currency,
             )
