@@ -40,19 +40,37 @@ class Importer(csv.Importer):
 
         symbol = row[ticker_col] if row[ticker_col] else row[isin_col]
 
-        if action not in ("Market buy", "Market sell"):
+        if action not in ("Market buy", "Market sell", "Transfer in", "Transfer out"):
             raise csv.InvalidFormat(f"Unhandled transaction {posting.description} t212 import")
 
         amount = posting.amount
         units = Decimal(row[units_col])
-        if action == "Market buy":
+
+        if action in ("Market buy", "Transfer in"):
             amount = -amount
         else:
             units = -units
 
-        postings = [
-            posting._replace(cost_amount=amount, amount=amount, payee=symbol),
-            models.Posting(
+        if action in ("Transfer in", "Transfer out"):
+            # Single sided
+            asset = models.Posting(
+                id=None,
+                key=None,
+                account_id=None,
+                timestamp=posting.timestamp,
+                payee=symbol,
+                description=action,
+                amount=units,
+                currency=symbol,
+                cost_amount=units,
+                cost_currency=symbol,
+                transaction_id=None,
+                source_id=None,
+            )
+            postings = [asset]
+        else:
+            # Double sided
+            asset = models.Posting(
                 id=None,
                 key=None,
                 account_id=None,
@@ -65,13 +83,13 @@ class Importer(csv.Importer):
                 cost_currency=posting.currency,
                 transaction_id=None,
                 source_id=None,
-            ),
-        ]
+            )
+            postings = [
+                posting._replace(cost_amount=amount, amount=amount, payee=symbol),
+                asset,
+            ]
 
-        entries = []
-        for posting in postings:
-            entries.append(data.AddPostingEntry(posting, account_name, txref))
-
+        entries = [data.AddPostingEntry(posting, account_name, txref) for posting in postings]
         return entries
 
 
