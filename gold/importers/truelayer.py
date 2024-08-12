@@ -207,7 +207,7 @@ class Source:
                 # write_transactions(confirmed, self.key, True)
                 previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
                 self.logger.info(
-                    "%s: %d confirmed, %d pending, %d previous pending",
+                    "%s: %d confirmed, %d currently pending, %d previous pending",
                     cfg["account"],
                     len(confirmed),
                     len(pending),
