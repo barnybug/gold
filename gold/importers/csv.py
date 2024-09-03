@@ -34,7 +34,7 @@ class Header:
     def required(self, candidates):
         ret = self.optional(candidates)
         if ret is None:
-            raise ValueError(f"Column {candidates[0]} not found ({self.columns})")
+            raise ValueError(f"Column {candidates} not found ({self.columns})")
         return ret
 
 
@@ -53,7 +53,7 @@ class AccountNotFound(Exception):
 class Importer:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
-        self.logger = logging.getLogger(type(self).__name__)
+        self.logger = logging.getLogger(self.__module__.split(".")[-1])
 
     def _open(self, path: Path):
         return path.open()

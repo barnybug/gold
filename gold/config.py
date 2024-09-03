@@ -28,6 +28,7 @@ class Importer:
     account: str | None = None
     archive: bool = False
     csv: CSV | None = None
+    api_key: str | None = None
 
     def __post_init__(self):
         self.csv = CSV(**self.csv) if self.csv else None
