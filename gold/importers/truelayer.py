@@ -176,7 +176,7 @@ class Source:
                 last_refresh = datetime.datetime.fromtimestamp(last_refresh)
                 age = datetime.datetime.now() - last_refresh
                 if age < datetime.timedelta(hours=8):
-                    self.logger.info("Skipping (Last refresh: %s)", last_refresh)
+                    self.logger.info("Skipped (Last refresh: %s)", last_refresh)
                     return utils.ImportStats()
 
         await self.oauth_manager.get_access_token()
