@@ -294,6 +294,9 @@ class Importer:
 
         path = Path(cfg.source).expanduser()
         self.logger.debug("Importing '%s'", path)
+        if path.stat().st_size == 0:
+            self.logger.info("Skipped (No emails)")
+            return utils.ImportStats()
         with conn.begin() as tx:
             stats = await self.process(tx, Path(path), cfg)
         total_stats = stats
