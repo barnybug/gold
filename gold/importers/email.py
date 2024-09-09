@@ -127,7 +127,7 @@ Email:
 """
         response = await self.call(prompt)
         message = response.choices[0].message
-        logger.info("Response: %s", pretty_repr(message))
+        logger.debug("Response: %s", pretty_repr(message))
         order = cast(Order, message.parsed)
         order.payee = payee(from_address)
         for item in order.items:

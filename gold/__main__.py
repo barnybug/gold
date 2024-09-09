@@ -36,6 +36,8 @@ class Commands:
             case "drop":
 
                 def expand(s: str):
+                    if s in ("-1", "last"):
+                        return [len(journal) - 1]
                     if "-" in s:
                         a, b = map(int, s.split("-"))
                         return range(a, b + 1)
