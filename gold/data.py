@@ -218,3 +218,6 @@ class Journal:
                     yield log
                 except EOFError:
                     break
+
+    def __len__(self):
+        return sum(1 for _ in self)
