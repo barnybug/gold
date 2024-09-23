@@ -3,6 +3,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from functools import cache
+import logging
 from pathlib import Path
 import sqlite3
 from typing import Generic, NamedTuple, TypeVar, Type
@@ -242,7 +243,11 @@ class Transaction:
             fields = cls._fields[1:]
         sql = _update_sql(cls, tuple(fields))
         values = [getattr(obj, field) for field in fields] + [obj.id]
-        self.cu.execute(sql, values)
+        try:
+            self.cu.execute(sql, values)
+        except sqlite3.IntegrityError as ex:
+            logging.getLogger("db").exception("Update failed %s:\n%s\nwith %r", ex, sql, values)
+            raise
         return self.cu.rowcount
 
     def drop_table(self, name: str):
