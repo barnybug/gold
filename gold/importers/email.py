@@ -1,7 +1,6 @@
 import asyncio
 import datetime
 import email
-import json
 import mailbox
 import os
 from typing import Annotated, cast

@@ -39,7 +39,7 @@ class Posting(NamedTuple):
     pending: bool = False
 
     def __str__(self) -> str:
-        return f"""'{self.payee}' "{self.description}" {self.currency}{self.amount}"""
+        return f"""{self.timestamp} '{self.payee}' "{self.description}" {self.currency}{self.amount}"""
 
 
 class Source(NamedTuple):
