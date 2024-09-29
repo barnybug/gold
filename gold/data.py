@@ -46,12 +46,7 @@ def dedup_entries(tx: db.Transaction, entries: list):
             else:
                 keys.add(entry.posting.key)
 
-    # TODO: better db abstraction
-    tx.execute(
-        f"SELECT key FROM postings WHERE key IN ({db.placeholders(keys)})",  # noqa: S608
-        list(keys),
-    )
-    dups = {row[0] for row in tx}
+    dups = {row.key for row in tx.query(models.Posting).filter(db.in_("key", keys))}
     entries = [entry for entry in entries if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups]
     return entries
 

@@ -214,7 +214,7 @@ class Source:
                 # Remove already confirmed transactions from list to be unable to match previous pending postings
                 unconfirmed = []
                 for trn in confirmed:
-                    existing_posting = next(iter(tx.query(models.Posting).filter_by(key=trn.key)), None)
+                    existing_posting = next(iter(tx.query(models.Posting).filter_by(key=trn.key, pending=False)), None)
                     if not existing_posting:
                         unconfirmed.append(trn)
 
@@ -228,8 +228,8 @@ class Source:
                 # write_transactions(confirmed, self.key, False)
                 previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
                 self.logger.info(
-                    "%s: %d confirmed, %d unconfirmed, %d currently pending transactions, %d pending postings",
-                    cfg["account"],
+                    "% -10s Transactions: % 3d confirmed % 3d unconfirmed % 3d pending; Postings: % 3d pending",
+                    cfg["account"].split(":")[-1],
                     len(confirmed),
                     len(unconfirmed),
                     len(pending),
@@ -301,7 +301,6 @@ class Source:
 
         total = len(entries)
         entries = data.dedup_entries(tx, entries)
-        self.logger.info("%d new/%d entries", len(entries), total)
         if not entries:
             return utils.ImportStats()
 
