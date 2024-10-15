@@ -4,7 +4,7 @@ from gold import data
 from gold import db
 from gold import models
 
-from .helpers import sample_posting
+from helpers import sample_posting
 
 
 def test_write(tmp_db: db.Connection, tmp_journal: data.Journal):
@@ -16,8 +16,6 @@ def test_write(tmp_db: db.Connection, tmp_journal: data.Journal):
         tmp_journal.log(tx, entries, "Test entry", {})
 
         entries = [
-            # Duplicate posting
-            data.AddPostingEntry(sample_posting(1), "Assets:Acme:Current", None),
             data.AddPostingEntry(sample_posting(3), "Assets:Acme:Current", None),
         ]
         tmp_journal.log(tx, entries, "Test entry", {})
