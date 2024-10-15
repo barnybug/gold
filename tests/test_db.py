@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from gold import db
@@ -6,19 +6,19 @@ from gold import models
 
 
 def test_adapt_decimal():
-    assert db.adapt_decimal(Decimal("0.01")) == "1"
-    assert db.adapt_decimal(Decimal("0.12")) == "12"
-    assert db.adapt_decimal(Decimal("1.00")) == "100"
-    assert db.adapt_decimal(Decimal("1.20")) == "120"
-    assert db.adapt_decimal(Decimal("1.23")) == "123"
-    assert db.adapt_decimal(Decimal("10.00")) == "1000"
-    assert db.adapt_decimal(Decimal("12.34")) == "1234"
+    assert db.adapt_decimal(Decimal("0.01")) == 1
+    assert db.adapt_decimal(Decimal("0.12")) == 12
+    assert db.adapt_decimal(Decimal("1.00")) == 100
+    assert db.adapt_decimal(Decimal("1.20")) == 120
+    assert db.adapt_decimal(Decimal("1.23")) == 123
+    assert db.adapt_decimal(Decimal("10.00")) == 1000
+    assert db.adapt_decimal(Decimal("12.34")) == 1234
 
-    assert db.adapt_decimal(Decimal("123")) == "12300"
-    assert db.adapt_decimal(Decimal("123.0")) == "12300"
-    assert db.adapt_decimal(Decimal("123.00")) == "12300"
+    assert db.adapt_decimal(Decimal("123")) == 12300
+    assert db.adapt_decimal(Decimal("123.0")) == 12300
+    assert db.adapt_decimal(Decimal("123.00")) == 12300
 
-    assert db.adapt_decimal(Decimal("3967.949985")) == "396795"
+    assert db.adapt_decimal(Decimal("3967.949985")) == 396795
 
 
 def test_convert_decimal():
@@ -55,7 +55,7 @@ def test_amount(tmp_db: db.Connection):
         assert tx.fetchall() == [
             (
                 1,
-                datetime(2023, 1, 2, 3, 4, 5),
+                datetime(2023, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
                 posting.key,
                 account.id,
                 None,
@@ -66,6 +66,7 @@ def test_amount(tmp_db: db.Connection):
                 posting.cost_amount,
                 posting.cost_currency,
                 None,
+                0,
             )
         ]
 

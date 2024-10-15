@@ -78,7 +78,7 @@ def loose_key(posting: models.Posting, days: int):
     )
 
 
-def make_transaction(row: dict, pending: bool):
+def make_transaction(row: dict, pending: bool = False):
     row["pending"] = pending
     row["timestamp"] = utils.parse_timestamp(row["timestamp"])
     row["amount"] = Decimal("{:.2f}".format(row["amount"]))
