@@ -70,7 +70,7 @@ class Transaction:
 
 def loose_key(posting: models.Posting, days: int):
     # Date only, amount
-    # transaction id and payee are no invariant for Amex pending->confirmed
+    # transaction id and payee are not invariant for Amex pending->confirmed
     timestamp = posting.timestamp + datetime.timedelta(days=days)
     return data.hash_key(
         timestamp.strftime("%Y-%m-%d"),
@@ -79,6 +79,7 @@ def loose_key(posting: models.Posting, days: int):
 
 
 def make_transaction(row: dict, pending: bool = False):
+    row = dict(row)
     row["pending"] = pending
     row["timestamp"] = utils.parse_timestamp(row["timestamp"])
     row["amount"] = Decimal("{:.2f}".format(row["amount"]))
@@ -138,7 +139,7 @@ class Importer:
             return await source.process(tx, force)
 
 
-DEFAULT_TIMEOUT_CONFIG = httpx.Timeout(timeout=15.0)
+DEFAULT_TIMEOUT_CONFIG = httpx.Timeout(timeout=30.0)  # slow Amex
 
 
 def write_transactions(transactions: list[Transaction], account: str, pending: bool):
@@ -206,72 +207,33 @@ class Source:
 
                 self.logger.debug(f"Fetching {cfg['account']} ({account_id})")
                 pending = await self._fetch_transactions(account_id, cfg, typ, True)
-                pending = [trn for trn in pending if not trn.amount.is_zero()]  # Ignore card checks
-                pending_by_key = {trn.key: trn for trn in pending}
-
                 confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
 
+                previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
+
                 # Remove already confirmed transactions from list to be unable to match previous pending postings
-                unconfirmed = []
+                new_confirmed = []
                 for trn in confirmed:
                     existing_posting = next(iter(tx.query(models.Posting).filter_by(key=trn.key, pending=False)), None)
                     if not existing_posting:
-                        unconfirmed.append(trn)
+                        new_confirmed.append(trn)
 
-                confirmed_by_key = {trn.key: [trn] for trn in unconfirmed}
-                # Loose key could duplicate, so values should be a list
-                confirmed_by_loose_key = defaultdict(list)
-                for trn in unconfirmed:
-                    confirmed_by_loose_key[trn.loose_key].append(trn)
-
-                # write_transactions(pending, self.key, True)
-                # write_transactions(confirmed, self.key, False)
-                previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
+                new_transactions, confirmations, rescinded = self.deduplicate_logic(
+                    pending, new_confirmed, previous_pending
+                )
                 self.logger.info(
-                    "% -10s Transactions: % 3d confirmed % 3d unconfirmed % 3d pending; Postings: % 3d pending",
+                    "% -10s Pending%- 20d Confirmed%- 4d New%- 2d Confirmations%- 2d Rescinded%- 2d "
+                    "Pending postings%- 2d",
                     cfg["account"].split(":")[-1],
-                    len(confirmed),
-                    len(unconfirmed),
                     len(pending),
+                    len(confirmed),
+                    len(new_confirmed),
+                    len(confirmations),
+                    len(rescinded),
                     len(previous_pending),
                 )
 
-                # Compare previous to current pending transactions
-                for posting in previous_pending:
-                    if posting.key in pending_by_key:
-                        self.logger.debug("Still pending: %s", posting)
-                        del pending_by_key[posting.key]
-                        continue
-
-                    # No longer pending transactions:
-                    # - Has it become a confirmed transaction
-                    # Well behaved providers may be a match on key
-                    # Less well behaved providers may be a loose match
-                    # Some providers update the transaction date when confirmed, so try loose keys for
-                    # a few next days to match the posted transaction date. Allowing 2 days to confirm, plus up to 3
-                    # non-working days, allows up to 5 days offset.
-                    exact_methods = [("exact", confirmed_by_key, posting.key)]
-                    loose_methods = [
-                        ("loose+%d" % days, confirmed_by_loose_key, loose_key(posting, days)) for days in range(0, 6)
-                    ]
-                    for method, lookup, key in exact_methods + loose_methods:
-                        if ctrns := lookup.get(key):
-                            ctrn = ctrns.pop(0)
-                            self.logger.debug(f"Confirmed pending ({method}): %s => confirmed: %s", posting, ctrn)
-                            del confirmed_by_key[ctrn.key]
-                            entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
-                            break
-                    else:
-                        # Previously pending transaction gone
-                        self.logger.debug("Pending rescinded: %s", posting)
-                        entry = data.DeletePostingEntry(posting.key)
-                        entries.append(entry)
-
                 # New transactions => AddPostingEntry
-                new_transactions = []
-                new_transactions.extend(pending_by_key.values())
-                new_transactions.extend(value for values in confirmed_by_key.values() for value in values)
-                new_transactions.sort(key=lambda t: t.timestamp)
                 for trn in new_transactions:
                     # self.logger.debug(trn)
                     transaction = None
@@ -281,6 +243,15 @@ class Source:
 
                     posting = self.transaction_to_posting(trn, cfg["account"])
                     entry = data.AddPostingEntry(posting, cfg["account"], transaction)
+                    entries.append(entry)
+
+                # Confirmations => UpdatePostingEntry
+                for posting, ctrn in confirmations:
+                    entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
+
+                # Rescinded => DeletePostingEntry
+                for posting in rescinded:
+                    entry = data.DeletePostingEntry(posting.key)
                     entries.append(entry)
 
                 if utils.assertion_due(tx, cfg["account"], utils.utcnow()):
@@ -299,7 +270,6 @@ class Source:
         self.state["last_refresh"] = int(time.time())
         self._save_state()
 
-        total = len(entries)
         entries = data.dedup_entries(tx, entries)
         if not entries:
             return utils.ImportStats()
@@ -313,6 +283,64 @@ class Source:
         )
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         return utils.ImportStats.postings(postings, created)
+
+    def deduplicate_logic(
+        self,
+        pending: list[Transaction],
+        confirmed: list[Transaction],
+        previous_pending: list[models.Posting],
+    ):
+        pending = [trn for trn in pending if not trn.amount.is_zero()]  # Ignore card checks
+        pending_by_key = {trn.key: trn for trn in pending}
+
+        confirmed_by_key = {trn.key: [trn] for trn in confirmed}
+        # Loose key could duplicate, so values should be a list
+        confirmed_by_loose_key = defaultdict(list)
+        for trn in confirmed:
+            confirmed_by_loose_key[trn.loose_key].append(trn)
+
+        # write_transactions(pending, self.key, True)
+        # write_transactions(confirmed, self.key, False)
+
+        # Compare previous to current pending transactions
+        confirmations = []
+        rescinded = []
+        for posting in previous_pending:
+            if posting.key in pending_by_key:
+                self.logger.debug("Still pending: %s", posting)
+                del pending_by_key[posting.key]
+                continue
+
+            # No longer pending transactions:
+            # - Has it become a confirmed transaction
+            # Well behaved providers may be a match on key
+            # Less well behaved providers may be a loose match
+            # Some providers update the transaction date when confirmed, so try loose keys for
+            # a few next days to match the posted transaction date. Allowing 2 days to confirm, plus up to 3
+            # non-working days, allows up to 5 days offset.
+            exact_methods = [("exact", confirmed_by_key, posting.key)]
+            loose_methods = [
+                ("loose %d" % days, confirmed_by_loose_key, loose_key(posting, days)) for days in range(-1, 6)
+            ]
+            for method, lookup, key in exact_methods + loose_methods:
+                if ctrns := lookup.get(key):
+                    ctrn = ctrns.pop(0)
+                    self.logger.debug(f"Confirmed pending ({method}): %s => confirmed: %s", posting, ctrn)
+                    del confirmed_by_key[ctrn.key]
+                    confirmations.append((posting, ctrn))
+                    break
+            else:
+                # Previously pending transaction gone
+                self.logger.debug("Pending rescinded: %s", posting)
+                rescinded.append(posting)
+
+        new_transactions = list(pending_by_key.values())
+        new_transactions.extend(value for values in confirmed_by_key.values() for value in values)
+        new_transactions.sort(key=lambda t: t.timestamp)
+        for trn in new_transactions:
+            self.logger.debug(f"New (pending:%s): %s", trn.pending, trn)
+
+        return new_transactions, confirmations, rescinded
 
     def update_pending_entry(self, posting: models.Posting, trn: Transaction, account: str):
         # Update a pending Posting to confirmed transaction
