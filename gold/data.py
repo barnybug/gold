@@ -3,8 +3,10 @@ from datetime import datetime
 import hashlib
 from pathlib import Path
 import pickle
+from rich.pretty import pretty_repr
 import uuid
 from typing import NamedTuple, Optional
+
 
 from . import config
 from . import db
@@ -167,6 +169,10 @@ class Log:
             rows += tx.rowcount
 
         return rows
+
+    def __str__(self) -> str:
+        detail = [f"\n- {pretty_repr(entry)}" for entry in self.entries]
+        return f"{len(self.entries)} entries:" + "".join(detail)
 
 
 class Journal:
