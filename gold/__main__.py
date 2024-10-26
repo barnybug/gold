@@ -16,6 +16,20 @@ from . import data
 from .ui.app import GoldApp
 
 
+def expand_ids(ids: str, length: int):
+    def expand(s: str):
+        if s[0] == "-":
+            return [length + int(s)]
+        elif s == "last":
+            return [length - 1]
+        if "-" in s:
+            a, b = map(int, s.split("-"))
+            return range(a, b + 1)
+        return [int(s)]
+
+    return {id for s in ids for id in expand(s)}
+
+
 class Commands:
     def __init__(self):
         self.cfg = config.load()
@@ -34,20 +48,17 @@ class Commands:
         journal = data.Journal.open(self.cfg)
         match args.journal:
             case "drop":
-
-                def expand(s: str):
-                    if s in ("-1", "last"):
-                        return [len(journal) - 1]
-                    if "-" in s:
-                        a, b = map(int, s.split("-"))
-                        return range(a, b + 1)
-                    return [int(s)]
-
-                ids = set(id for s in args.id for id in expand(s))
+                ids = expand_ids(args.id, len(journal))
                 rebuild(self.cfg, journal, drop=ids)
 
             case "rebuild":
                 rebuild(self.cfg, journal, drop=set())
+
+            case "show":
+                ids = expand_ids(args.id, len(journal))
+                for i, log in enumerate(journal):
+                    if i in ids:
+                        print(f"{i:05d}: {log.timestamp}: {log.description}\n{log}")
 
             case _:
                 for i, log in enumerate(journal):
@@ -92,6 +103,8 @@ class Commands:
         journal_subparsers = journal_parser.add_subparsers(dest="journal")
         journal_subparsers.add_parser("list")
         journal_subparsers.add_parser("rebuild")
+        journal_show_parser = journal_subparsers.add_parser("show")
+        journal_show_parser.add_argument("id", nargs="+")
         journal_drop_parser = journal_subparsers.add_parser("drop")
         journal_drop_parser.add_argument("id", nargs="+")
 
