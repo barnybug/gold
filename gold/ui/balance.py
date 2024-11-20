@@ -445,13 +445,15 @@ class BalanceScreen(TransactionScreen):
 
 def balancing_posting(postings: list[models.Posting], account: Optional[models.Account]):
     total = utils.sum_cost_amount(postings)
+    payee = "" if len(postings) > 1 else postings[0].payee
+    description = "" if len(postings) > 1 else postings[0].description
     return models.Posting(
         id=None,
         key=None,
         account_id=account.id if account else None,
         timestamp=postings[0].timestamp,
-        payee="",
-        description="",
+        payee=payee,
+        description=description,
         amount=-total,
         currency=postings[0].cost_currency,
         cost_amount=-total,
