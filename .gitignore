@@ -1,3 +1,5 @@
 documents/
 data/
 data.backup/
+.direnv
+.envrc
