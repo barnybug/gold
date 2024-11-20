@@ -222,7 +222,7 @@ class Source:
                     pending, new_confirmed, previous_pending
                 )
                 self.logger.info(
-                    "% -10s Pending%- 20d Confirmed%- 4d New%- 2d Confirmations%- 2d Rescinded%- 2d "
+                    "% -10s Pending%- 2d Confirmed%- 4d New%- 2d Confirmations%- 2d Rescinded%- 2d "
                     "Pending postings%- 2d",
                     cfg["account"].split(":")[-1],
                     len(pending),
@@ -381,9 +381,9 @@ class Source:
         types = set(self.state) & set(["accounts", "cards"])
         if not types:
             types = ("accounts", "cards")
-        self.logger.info("Fetching %s...", " and ".join(types))
 
         for typ in types:
+            self.logger.info("Fetching %s...", typ)
             url = f"https://api.truelayer.com/data/v1/{typ}"
             async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
                 r = await client.get(url, headers=await self._auth_headers())
@@ -393,6 +393,7 @@ class Source:
 
             config_accounts = self.state.setdefault(typ, {})
             accounts = r.json()["results"]
+            self.logger.info("%d accounts", len(accounts))
             for account in accounts:
                 config_account = config_accounts.setdefault(account["account_id"], {})
                 config_account.setdefault("name", account["display_name"])
