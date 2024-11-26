@@ -134,9 +134,9 @@ def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
                 if i in drop:
                     print(f"Dropped {i:05d}: {log.timestamp:%x %X}: {log.description}")
                     continue
-                new_journal.write(log, new_tx)
-                new_tx.commit()
-                print(f"Replayed {i:05d}: {log.timestamp:%x %X}: {log.description}")
+                new_journal.write(log, new_tx, commit=False)
+            # Optimised commit once
+            new_tx.commit()
 
             print("Checking new integrity:")
             checks.integrity(new_tx)

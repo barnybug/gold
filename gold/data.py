@@ -199,17 +199,18 @@ class Journal:
         )
         return self.write(log, tx)
 
-    def write(self, log: Log, tx: Optional[db.Transaction] = None) -> int:
+    def write(self, log: Log, tx: Optional[db.Transaction] = None, commit: bool = True) -> int:
         rows = None
         # Commit to database, then append to journal
         if tx:
             rows = log.apply(tx)
-            tx.commit()
+            if commit:
+                tx.commit()
 
         with self.path.open("ab+") as journal:
             pickle.dump(log, journal, protocol=pickle.HIGHEST_PROTOCOL)
 
-        return rows
+        return rows or 0
 
     def __iter__(self):
         with self.path.open("rb") as journal:
