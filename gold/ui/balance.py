@@ -394,6 +394,7 @@ class BalanceScreen(TransactionScreen):
                 return False
 
             proposals = []
+            unique_keys = set()
             postings = pending[0]
             self.skipped.update(p.id for p in postings)
 
@@ -403,6 +404,12 @@ class BalanceScreen(TransactionScreen):
                 name = plugin.__module__
                 self.logger.info("%s plugin running", name)
                 for prediction in plugin.predict(tx, postings, pending[1:]):
+                    # key by value and accounts only (not date/description)
+                    key = tuple(sorted((p.account_id, p.amount) for p in prediction))
+                    if key in unique_keys:
+                        self.logger.info("%s skipped duplicate prediction: %s", name, prediction)
+                        continue
+                    unique_keys.add(key)
                     self.logger.info("%s prediction: %s", name, prediction)
                     proposals.append(Proposal(postings + prediction))
 
