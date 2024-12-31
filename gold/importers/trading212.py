@@ -1,18 +1,17 @@
 import asyncio
-from datetime import datetime, UTC, timedelta
-from decimal import Decimal
 import logging
-from pathlib import Path
 import pickle
 import tempfile
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 
 import httpx
 
 from gold import db, utils
 from gold.importers import csv
-from .. import config
-from .. import data
-from .. import models
+
+from .. import config, data, models
 
 
 class Importer:
@@ -111,6 +110,10 @@ class Importer:
         return stats
 
 
+CASH_ACTIONS = ("Card debit", "Deposit", "Interest on cash", "Dividend (Dividend)", "Spending cashback", "Withdrawal")
+SHARE_ACTIONS = ("Market buy", "Market sell", "Transfer in", "Transfer out")
+
+
 class CSVImporter(csv.Importer):
     def _csv_config(self):
         return config.CSV(
@@ -132,12 +135,18 @@ class CSVImporter(csv.Importer):
     ):
         action = row[header.required("Action")]
 
-        if action in ("Deposit", "Interest on cash", "Dividend (Dividend)", "Withdrawal"):
+        if action in CASH_ACTIONS:
             if action == "Deposit":
                 notes = row[header.required("Notes")]
                 if not notes.startswith("Transaction ID:"):
                     posting = posting._replace(description=notes)
-            return super()._create_entries(header, row, posting, account_name, txref)
+            elif action == "Card debit":
+                merchant = row[header.required("Merchant name")]
+                posting = posting._replace(payee=merchant)
+            return super()._create_entries(header, row, posting, account_name, None)
+
+        if action not in SHARE_ACTIONS:
+            raise csv.InvalidFormat(f"Unhandled transaction {posting.description} t212 import")
 
         isin_col = header.required("ISIN")
         name_col = header.required("Name")
@@ -145,9 +154,6 @@ class CSVImporter(csv.Importer):
         units_col = header.required("No. of shares")
 
         symbol = row[ticker_col] if row[ticker_col] else row[isin_col]
-
-        if action not in ("Market buy", "Market sell", "Transfer in", "Transfer out"):
-            raise csv.InvalidFormat(f"Unhandled transaction {posting.description} t212 import")
 
         amount = posting.amount
         units = Decimal(row[units_col])
@@ -161,7 +167,7 @@ class CSVImporter(csv.Importer):
             # Single sided
             asset = models.Posting(
                 id=None,
-                key=None,
+                key=posting.key,
                 account_id=None,
                 timestamp=posting.timestamp,
                 payee=symbol,
