@@ -1,18 +1,14 @@
+import csv
+import logging
+import shutil
 from collections import defaultdict
 from collections.abc import Iterator
 from datetime import timezone
-import csv
-import logging
 from pathlib import Path
-import shutil
 
 from gold import rules
 
-from .. import config
-from .. import data
-from .. import db
-from .. import models
-from .. import utils
+from .. import config, data, db, models, utils
 
 
 class Header:
@@ -56,7 +52,7 @@ class Importer:
         self.logger = logging.getLogger(self.__module__.split(".")[-1])
 
     def _open(self, path: Path):
-        return path.open()
+        return path.open(encoding="utf-8-sig")  # Swallows BOM when present
 
     def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
         with self._open(path) as f:
@@ -97,12 +93,12 @@ class Importer:
 
         ccfg = icfg.csv or self._csv_config()
         account_col = header.optional(ccfg.account or ["account"])
-        amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit"])
+        amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit", "money in"])
         currency_col = header.optional(ccfg.currency or ["currency"])
         cost_amount_col = header.optional(ccfg.cost_amount or ["cost_number"])
         cost_currency_col = header.optional(ccfg.cost_currency or ["cost_currency"])
         date_col = header.required(ccfg.date or ["date", "transactiondate"])
-        debit_col = header.optional(ccfg.debit or ["debit"])
+        debit_col = header.optional(ccfg.debit or ["debit", "money out"])
         description_col = header.optional(ccfg.description or ["description", "details"])
         payee_col = header.optional(ccfg.payee or ["payee"])
         if description_col is None and payee_col is None:
