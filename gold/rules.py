@@ -1,9 +1,7 @@
 import logging
 import re
 
-from . import config
-from . import models
-
+from . import config, models
 
 logger = logging.getLogger("rules")
 logger.setLevel(logging.WARNING)  # rules are noisy!
@@ -47,7 +45,7 @@ def apply_rule(rule: config.Rule, posting: models.Posting, account_name: str) ->
                     logger.debug("skipped %s: %s length %s != %s", rule.name, key, length, len(value))
                     break
             elif parent := right.get("parent"):
-                if all(not account_name.startswith(p + ":") for p in parent):
+                if not any(account_name == p or account_name.startswith(p + ":") for p in parent):
                     logger.debug("skipped %s: %s not parent to %r", rule.name, parent, account_name)
                     break
         elif key in ("set_description", "set_payee"):
