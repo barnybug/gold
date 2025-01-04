@@ -1,8 +1,10 @@
 import argparse
+from functools import partial
 import logging
 from pathlib import Path
 import shutil
 import tempfile
+from typing import Callable
 import webbrowser
 
 from rich import print
@@ -30,6 +32,37 @@ def expand_ids(ids: str, length: int):
     return {id for s in ids for id in expand(s)}
 
 
+def rename_account_entry(log, entry, old, new):
+    if isinstance(entry, data.AddAssertionEntry):
+        if entry.account == old:
+            print(f"{log.timestamp}: {log.description} renamed {old}->{new}")
+            return entry._replace(account=new)
+    elif isinstance(entry, data.AddPostingEntry):
+        if entry.account == old:
+            print(f"{log.timestamp}: {log.description} renamed {old}->{new}")
+            return entry._replace(account=new)
+    elif isinstance(entry, data.UpdateAccountEntry):
+        if entry.name == old:
+            if entry.updates == {"name": new}:
+                print(f"{log.timestamp}: {log.description} redundant")
+                return None
+            print(f"{log.timestamp}: {log.description} renamed {old}->{new}")
+            return entry._replace(name=new)
+        if entry.updates.get("name") == old:
+            print(f"{log.timestamp}: {log.description} renamed {old}->{new}")
+            return entry._replace(updates={**entry.updates, "name": new})
+    elif isinstance(entry, data.UpdatePostingEntry):
+        if (account := entry.updates.get("account")) and account == old:
+            print(f"{log.timestamp}: {log.description} renamed {old}->{new}")
+            return entry._replace(updates={**entry.updates, "account": new})
+    # unaffected: UpdateTransactionEntry, DeletePostingEntry
+    return entry
+
+
+def rename_account(i, log, old, new):
+    log.entries = list(filter(None, (rename_account_entry(log, entry, old, new) for entry in log.entries)))
+    return log
+
 class Commands:
     def __init__(self):
         self.cfg = config.load()
@@ -49,10 +82,14 @@ class Commands:
         match args.journal:
             case "drop":
                 ids = expand_ids(args.id, len(journal))
-                rebuild(self.cfg, journal, drop=ids)
+                rebuild(self.cfg, journal, lambda i, log: None if i in ids else log)
 
             case "rebuild":
-                rebuild(self.cfg, journal, drop=set())
+                rebuild(self.cfg, journal)
+
+            case "rename":
+                rebuild(self.cfg, journal, partial(rename_account, old=args.old, new=args.new))
+
 
             case "show":
                 ids = expand_ids(args.id, len(journal))
@@ -103,6 +140,9 @@ class Commands:
         journal_subparsers = journal_parser.add_subparsers(dest="journal")
         journal_subparsers.add_parser("list")
         journal_subparsers.add_parser("rebuild")
+        journal_rename_parser = journal_subparsers.add_parser("rename")
+        journal_rename_parser.add_argument("old")
+        journal_rename_parser.add_argument("new")
         journal_show_parser = journal_subparsers.add_parser("show")
         journal_show_parser.add_argument("id", nargs="+")
         journal_drop_parser = journal_subparsers.add_parser("drop")
@@ -117,7 +157,7 @@ class Commands:
         return parser
 
 
-def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
+def rebuild(cfg: config.Config, journal: data.Journal, fn: Callable[[int, data.Log], data.Log | None] = lambda i, log: log):
     print("Checking existing integrity:")
     conn = db.connect(cfg.data)
     with conn.begin() as tx:
@@ -131,10 +171,11 @@ def rebuild(cfg: config.Config, journal: data.Journal, drop: set[int]):
             # Copy entries to a new journal
             new_journal = data.Journal(tempdir)
             for i, log in enumerate(journal):
-                if i in drop:
+                new_log = fn(i, log)
+                if new_log is None:
                     print(f"Dropped {i:05d}: {log.timestamp:%x %X}: {log.description}")
                     continue
-                new_journal.write(log, new_tx, commit=False)
+                new_journal.write(new_log, new_tx, commit=False)
             # Optimised commit once
             new_tx.commit()
 
