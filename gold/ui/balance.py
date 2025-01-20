@@ -1,13 +1,15 @@
-from datetime import datetime
-from dataclasses import dataclass
-from decimal import Decimal
 import logging
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
 from typing import Optional
 
 from textual.app import ComposeResult
+from textual.containers import Container
 from textual.coordinate import Coordinate
-from textual.screen import Screen
 from textual.message import Message
+from textual.reactive import var
+from textual.screen import Screen
 from textual.validation import Length, Number
 from textual.widgets import (
     Button,
@@ -17,16 +19,9 @@ from textual.widgets import (
     Input,
     Label,
 )
-from textual.containers import Container
-from textual.reactive import var
 from textual_autocomplete import AutoComplete, Dropdown, DropdownItem
 
-from .. import config
-from .. import data
-from .. import db
-from .. import models
-from .. import plugins
-from .. import utils
+from .. import config, data, db, models, plugins, utils
 from .postings import BalancingTable
 
 
@@ -156,6 +151,7 @@ class TransactionScreen(Screen):
         ("a", "add_row", "Add row"),
         ("d, delete, backspace", "delete_row", "Delete row"),
         ("o", "ok", "OK"),
+        ("shift+enter", "edit_only", "Edit only"),
         ("escape", "app.pop_screen", "Close"),
     ]
     TITLE = "Gold - Balance"
@@ -168,6 +164,7 @@ class TransactionScreen(Screen):
         self.cfg = cfg
         self.conn = conn
         self.journal = data.Journal.open(self.cfg)
+        self.edit_only = False
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -228,6 +225,14 @@ class TransactionScreen(Screen):
         posting = table.postings[event.cursor_row]
         editor = PostingEditor(self.conn, posting)
         self.app.push_screen(editor)
+        self.edit_only = False
+
+    def action_edit_only(self):
+        table = self.query_one(BalancingTable)
+        posting = table.postings[table.cursor_row]
+        editor = PostingEditor(self.conn, posting)
+        self.app.push_screen(editor)
+        self.edit_only = True
 
     def on_posting_editor_submitted(self, event: PostingEditor.Submitted):
         table = self.query_one(BalancingTable)
@@ -235,14 +240,18 @@ class TransactionScreen(Screen):
         postings = []
         for i, p in enumerate(table.postings):
             if i == table.cursor_row:
+                # the row having been edited
                 postings.append(event.posting)
-            else:  # update matching details in other entries
+            elif not self.edit_only:
+                # update matching details in other entries
                 if original.timestamp == p.timestamp:
                     p = p._replace(timestamp=event.posting.timestamp)
                 if original.payee == p.payee:
                     p = p._replace(payee=event.posting.payee)
                 if original.description == p.description:
                     p = p._replace(description=event.posting.description)
+                postings.append(p)
+            else:
                 postings.append(p)
         self.watch_postings(postings)
 
@@ -452,8 +461,8 @@ class BalanceScreen(TransactionScreen):
 
 def balancing_posting(postings: list[models.Posting], account: Optional[models.Account]):
     total = utils.sum_cost_amount(postings)
-    payee = "" if len(postings) > 1 else postings[0].payee
-    description = "" if len(postings) > 1 else postings[0].description
+    payee = None if len(postings) > 1 else postings[0].payee
+    description = None if len(postings) > 1 else postings[0].description
     return models.Posting(
         id=None,
         key=None,
