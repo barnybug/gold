@@ -55,8 +55,12 @@ class Importer:
         return path.open(encoding="utf-8-sig")  # Swallows BOM when present
 
     def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
+        if icfg.csv is None:
+            icfg.csv = self._csv_config()
         with self._open(path) as f:
             reader = csv.reader(f)
+            for _ in range(icfg.csv.skiprows):
+                next(reader)
             header = Header(next(reader))
             self.logger.debug("header: %s", header.columns)
 
@@ -91,7 +95,7 @@ class Importer:
         account_check = set()
         journal = data.Journal.open(self.cfg)
 
-        ccfg = icfg.csv or self._csv_config()
+        ccfg = icfg.csv
         account_col = header.optional(ccfg.account or ["account"])
         amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit", "money in"])
         currency_col = header.optional(ccfg.currency or ["currency"])

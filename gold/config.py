@@ -19,6 +19,7 @@ class CSV:
     dayfirst: bool = False
     key: str | None = None
     negate: bool = False
+    skiprows: int = 0
 
 
 @dataclass
