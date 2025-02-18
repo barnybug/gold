@@ -1,16 +1,18 @@
-from dataclasses import dataclass, field
-from decimal import Decimal
 import itertools
 import logging
 import re
 import string
+from dataclasses import dataclass, field
+from decimal import Decimal
 
+from textual import events, on
 from textual.app import App, ComposeResult
-from textual.message import Message
+from textual.containers import Vertical
 from textual.logging import TextualHandler
+from textual.message import Message
 from textual.reactive import reactive
 from textual.screen import Screen
-from textual import events, on
+from textual.theme import Theme
 from textual.widgets import (
     DataTable,
     Footer,
@@ -20,20 +22,13 @@ from textual.widgets import (
 )
 from textual.widgets._tree import TreeNode
 from textual.widgets.tree import TreeNode
-from textual.containers import Vertical
 
+from .. import config, data, db, importers, models, utils
+from ..utils import Position
+from . import dialog, logs
 from .accounts import AccountsScreen
 from .balance import BalanceScreen, TransactionScreen, empty_posting
 from .postings import JournalTable, PostingsTable
-from .. import config
-from .. import data
-from .. import db
-from .. import importers
-from .. import models
-from .. import utils
-from . import dialog
-from . import logs
-from ..utils import Position
 
 
 @dataclass
@@ -74,7 +69,7 @@ def build_account_tree(tx: db.Transaction, closed: bool):
         sep = [i + 1 for i, ch in enumerate(n) if ch == ":"]
         node = root
 
-        for a, b in zip([0] + sep, sep + [len(n) + 1]):
+        for a, b in zip([0] + sep, sep + [len(n) + 1], strict=False):
             p = n[a : b - 1]
             if p not in node.children:
                 node.children[p] = Account(n[: b - 1], {})
@@ -436,6 +431,14 @@ def configure_logging():
     logging.getLogger("httpx").setLevel(logging.INFO)
 
 
+gold_theme = Theme(
+    name="gold",
+    primary="#D2691E",
+    secondary="#B8860B",
+    foreground="#D8DEE9",
+)
+
+
 class GoldApp(App):
     """A Textual app to manage stopwatches."""
 
@@ -454,6 +457,10 @@ class GoldApp(App):
         self.install_screen(BalanceScreen(self.cfg, self.conn), "balance")
         self.install_screen(AccountsScreen(self.cfg, self.conn), "accounts")
         self.install_screen(logs_screen, "logs")
+
+    def on_mount(self):
+        self.register_theme(gold_theme)
+        self.theme = "gold"
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
