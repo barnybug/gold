@@ -17,8 +17,6 @@ dependencies = [
     "textual-serve==1.0.3",
     "textual==2.0.4",
     "tqdm==4.65.0",
-    "textual-autocomplete",
-    # "textual-autocomplete= git = "https://github.com/darrenburns/textual-autocomplete.git", rev = "refs/pull/31/head" }
 ]
 
 [project.scripts]
