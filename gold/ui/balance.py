@@ -18,8 +18,8 @@ from textual.widgets import (
     Header,
     Input,
     Label,
+    Select,
 )
-from textual_autocomplete import AutoComplete, Dropdown, DropdownItem
 
 from .. import config, data, db, models, plugins, utils
 from .postings import BalancingTable
@@ -65,13 +65,13 @@ class PostingEditor(Screen):
                 validators=utils.TimestampValidator(False),
             )
             yield Label("Account")
-            input = Input(
-                self.account.name if self.account else "",
+            yield Select[int](
+                [(account.name, account.id) for account in accounts],
                 id="account",
-                validators=Length(1),
+                classes="two",
+                prompt="Select an account",
+                value=self.account.id if self.account else Select.BLANK,
             )
-            items = [DropdownItem(account.name) for account in accounts]
-            yield AutoComplete(input, Dropdown(items=items), classes="two")
             yield Label("Payee")
             yield Input(self.posting.payee, id="payee", classes="two")
             yield Label("Description")
@@ -107,13 +107,6 @@ class PostingEditor(Screen):
                     a.value = event.value
 
     def on_input_submitted(self, event: Input.Submitted):
-        if event.input.id == "account":
-            # AutoComplete uses this event to select an item, but cannot determine if it was open at the time or not
-            account_value = self.query_one("#account", Input).value
-            with self.conn.begin() as tx:
-                self.account = tx.query(models.Account).first(name=account_value)
-            return
-
         invalid = bool(self.query(".-invalid"))
         if not invalid:
             self.action_submitted()
@@ -124,11 +117,13 @@ class PostingEditor(Screen):
         cost_amount = Decimal(self.query_one("#cost_amount", Input).value)
         cost_currency = self.query_one("#cost_currency", Input).value
         timestamp = utils.parse_timestamp(self.query_one("#date", Input).value)
+        account_select: Select[int] = self.query_one("#account", Select)
+        account = account_select.value
         posting = models.Posting(
             id=self.posting.id,
             timestamp=timestamp,
             key=self.posting.key,
-            account_id=self.account.id if self.account else None,
+            account_id=account if account is not Select.BLANK else None,
             payee=self.query_one("#payee", Input).value,
             description=self.query_one("#description", Input).value,
             amount=amount,
@@ -459,7 +454,7 @@ class BalanceScreen(TransactionScreen):
         self.next_proposal()
 
 
-def balancing_posting(postings: list[models.Posting], account: Optional[models.Account]):
+def balancing_posting(postings: list[models.Posting], account: models.Account | None):
     total = utils.sum_cost_amount(postings)
     payee = None if len(postings) > 1 else postings[0].payee
     description = None if len(postings) > 1 else postings[0].description

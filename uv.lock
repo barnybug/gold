@@ -225,7 +225,6 @@ dependencies = [
     { name = "rich" },
     { name = "scikit-learn" },
     { name = "textual" },
-    { name = "textual-autocomplete" },
     { name = "textual-dev" },
     { name = "textual-serve" },
     { name = "tqdm" },
@@ -249,7 +248,6 @@ requires-dist = [
     { name = "rich", specifier = "==13.8.0" },
     { name = "scikit-learn", specifier = "==1.6.1" },
     { name = "textual", specifier = "==2.0.4" },
-    { name = "textual-autocomplete" },
     { name = "textual-dev", specifier = "==1.6.1" },
     { name = "textual-serve", specifier = "==1.0.3" },
     { name = "tqdm", specifier = "==4.65.0" },
@@ -863,19 +861,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/6e/d7/b45464bf3e8362190b817e1fa60cce3d7004369e4a2ec0f0d28c7fa3d83d/textual-2.0.4.tar.gz", hash = "sha256:128177fc6d63d0f3236e374e28d68f4343bd2e996825da2a6f122d9fbf017d31", size = 1591729 }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/93/68/7f26c55e7c5818eed5c1912106e1392bf1edfb1b7ef342b35930fa559f2d/textual-2.0.4-py3-none-any.whl", hash = "sha256:0a151c060586eb4fb091584fab58f0706daa51cf27330efef548bc14f3c6aa66", size = 679459 },
-]
-
-[[package]]
-name = "textual-autocomplete"
-version = "3.0.0a13"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "textual" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/bd/d3/7837e2ee1807c72e2a8a185c6e5e729dbe68161d8476055d989f3a2db348/textual_autocomplete-3.0.0a13.tar.gz", hash = "sha256:db5a4ae956dd7d6dece53f7f695e97f2ab75819dd96b8a1c064ec5966b3ab113", size = 95332 }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/ef/466bd6222661085bda6547e53db520aabbb44f0a0de4d7cea4be948a3a3c/textual_autocomplete-3.0.0a13-py3-none-any.whl", hash = "sha256:aa31f454b9edbe6787469c3113ade91977d7f8ab4aced660af63951266d15cdb", size = 17366 },
 ]
 
 [[package]]
