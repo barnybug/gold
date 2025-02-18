@@ -1,41 +1,39 @@
-[tool.poetry]
+[project]
 name = "gold"
 version = "0.1.0"
 description = ""
-authors = ["Barnaby Gray <barnaby@pickle.me.uk>"]
 readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "httpx==0.23.3",
+    "joblib",
+    "openai==1.40.1",
+    "pydantic",
+    "python-dateutil==2.8.2",
+    "requests==2.28.2",
+    "rich==13.8.0",
+    "scikit-learn==1.6.1",
+    "textual-dev==1.6.1",
+    "textual-serve==1.0.3",
+    "textual==2.0.4",
+    "tqdm==4.65.0",
+    "textual-autocomplete",
+    # "textual-autocomplete= git = "https://github.com/darrenburns/textual-autocomplete.git", rev = "refs/pull/31/head" }
+]
 
-[tool.poetry.dependencies]
-python = "^3.11"
-tqdm = "^4.65.0"
-python-dateutil = "^2.8.2"
-requests = "^2.28.2"
-scikit-learn = "^1.2.2"
-joblib = "^1.2.0"
-textual = "^0.79.1"
-textual-autocomplete = "^2.1.0b0"
-httpx = "^0.23.3"
-openai = "^1.40.1"
-pydantic = "*"
-aiohttp = "^3.8.6"
-textual-serve = "^1.0.3"
-rich = "^13.8.0"
-textual-dev = "^1.6.1"
-
-
-[tool.poetry.group.dev.dependencies]
-black = "^23.1.0"
-pytest = "^7.2.2"
-ruff = "^0.9.6"
-textual-dev  = "^1.2.1"
-pre-commit = "^3.7.0"
+[project.scripts]
+gold = "gold.__main__:main"
 
 [build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
-[tool.poetry.scripts]
-gold = "gold.__main__:main"
+[dependency-groups]
+dev = [
+    "pytest==7.2.2",
+    "ruff==0.9.6",
+    "pre-commit==3.7.0",
+]
 
 [tool.ruff]
 lint.select = ["B", "E", "W", "S", "UP"]
