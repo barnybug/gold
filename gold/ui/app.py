@@ -1,3 +1,4 @@
+import asyncio
 import itertools
 import logging
 import re
@@ -428,7 +429,7 @@ def configure_logging():
         level=logging.DEBUG,
         handlers=[textual_handler, logs_screen],
     )
-    logging.getLogger("httpx").setLevel(logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 gold_theme = Theme(
@@ -436,6 +437,10 @@ gold_theme = Theme(
     primary="#D2691E",
     secondary="#B8860B",
     foreground="#D8DEE9",
+    dark=True,
+    variables={
+        "input-selection-background": "#D2691E 35%",
+    },
 )
 
 
@@ -469,16 +474,29 @@ class GoldApp(App):
 
     async def action_imports(self, force=True):
         self.sub_title = "Checking imports…"
-        stats = await importers.check_all(self.conn, self.cfg, force=force)
-        self.sub_title = str(stats)
+        stats = utils.ImportStats()
+        failures = 0
+        completed = 0
+        awaitables = await importers.check_all(self.conn, self.cfg, force=force)
+        async for done in asyncio.as_completed(awaitables):
+            completed += 1
+            try:
+                result = await done
+                if result is not None:
+                    stats += result
+                self.sub_title = f"Checking imports… ({completed}/{len(awaitables)}) {stats}"
+            except Exception:
+                failures += 1
 
-    def action_quit(self) -> None:
+        self.sub_title = f"{stats} {f'({failures} failures)' if failures else ''}"
+
+    async def action_quit(self) -> None:
         if isinstance(self.screen, MainScreen):
             # Exit straight away from main screen
             self.exit()
         else:
             # Prompt to confirm if quitting from one of the other screens
-            self.push_screen(dialog.Dialog("Are you sure you want to quit?", id="quit"))
+            await self.push_screen(dialog.Dialog("Are you sure you want to quit?", id="quit"))
 
     def on_dialog_confirm(self, event: dialog.Dialog.Confirm):
         if event.dialog.id == "quit":
