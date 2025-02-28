@@ -1,15 +1,14 @@
 import codecs
+import re
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from gold import utils
 
+from gold import utils
 from gold.importers import csv
-from .. import config
-from .. import data
-from .. import db
-from .. import models
+
+from .. import config, data, db, models
 
 
 class Importer(csv.Importer):
@@ -24,7 +23,6 @@ class Importer(csv.Importer):
             skiprows=7,
         )
 
-
     def _create_entries(
         self,
         header,
@@ -34,17 +32,19 @@ class Importer(csv.Importer):
         txref,
     ):
         if posting.description in ("Cash Out For Buy", "Cash In From Sale", "Cash In"):
-            return [] # ignored
+            return []  # ignored
 
-        if posting.description.startswith("Cash "):
+        if re.match(r"(Cash |Tax Relief)", posting.description):
             return super()._create_entries(header, row, posting, account_name, None)
 
         if not posting.description.startswith("Buy") and not posting.description.startswith("Sale"):
-            raise csv.InvalidFormat(f"Unhandled transaction {posting.description} fidelity import")
+            raise csv.InvalidFormat(f"Unhandled transaction {posting.description:r} fidelity import")
         # Sale untested
 
         investment_name = row[header.required("Investments")]
-        symbol = {"Fidelity Cash Fund W - ACC": "BD1RHT8", "HSBC FTSE All World Index Fund C Acc": "BMJJJF9"}[investment_name]
+        symbol = {"Fidelity Cash Fund W - ACC": "BD1RHT8", "HSBC FTSE All World Index Fund C Acc": "BMJJJF9"}[
+            investment_name
+        ]
 
         units = Decimal(row[header.required("Quantity")])
         # Pair: asset + cash
