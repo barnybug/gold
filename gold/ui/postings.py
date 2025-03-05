@@ -1,13 +1,11 @@
 from rich.text import Text
 from textual.coordinate import Coordinate
+from textual.reactive import reactive
 from textual.widgets import (
     DataTable,
 )
-from textual.reactive import reactive
 
-from .. import db
-from .. import models
-from .. import utils
+from .. import db, models, utils
 from ..utils import Position
 
 
@@ -159,14 +157,21 @@ class JournalTable(PostingsTable):
 
     def balance_cell(self, posting: models.Posting, i: int):
         balance = self.balances[i]
-        s = utils.format_amount(balance[posting.currency], posting.currency)
+        balance_currency = balance.get(posting.currency, 0)
+        s = utils.format_amount(balance_currency, posting.currency)
         a = self.asserted[i]
         if a is None:
             return s
-        if a.amount == balance[posting.currency]:
+        diff = a.amount - balance_currency
+        if diff.is_zero():
             return Text(s, "green")
 
-        s += " [" + utils.format_amount(a.amount, a.currency) + "]"
+        expected = utils.format_amount(a.amount, a.currency)
+        diff_formatted = utils.format_amount(diff, a.currency)
+        if diff > 0:
+            s = f"{s} [{expected} under {diff_formatted}]"
+        else:
+            s = f"{s} [{expected} over {diff_formatted}]"
         return Text(s, "red")
 
     def posting_row(self, tx: db.Transaction, posting: models.Posting, i: int):
