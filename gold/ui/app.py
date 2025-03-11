@@ -329,6 +329,10 @@ class MainScreen(Screen):
 
             postings = list(q)
 
+            if text_filter:
+                # Set balance to total, as this is just a subset of entries on the account
+                balance = sum(Position({p.currency: p.amount}) for p in postings)
+
             if len(account_ids) == 1 and postings and not text_filter:
                 assertions = (
                     tx.query(models.Assertion)

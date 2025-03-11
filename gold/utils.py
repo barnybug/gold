@@ -74,9 +74,15 @@ class Position(dict[str, Decimal]):
         return self
 
     def __add__(self, b: "Position") -> "Position":
+        if b == 0:
+            return Position(self)
         ret = Position(self)
         ret += b
         return ret
+
+    def __radd__(self, b) -> "Position":
+        # Provided for sum to work
+        return self.__add__(b)
 
     def __sub__(self, b: "Position") -> "Position":
         ret = Position(self)
