@@ -52,6 +52,23 @@ BalanceApp #postings {
     display: none;
 }
 
+#date_filter {
+    height: 11;
+    display: none;
+}
+
+DateFilter #grid {
+    layout: grid;
+    width: 80%;
+
+    grid-size: 4;
+}
+
+DateFilter #buttons {
+    height: 6;
+    width: 1fr;
+}
+
 PostingEditor {
     align: center middle;
 }
@@ -148,7 +165,7 @@ AccountsScreen Button {
     width: 30;
 }
 
-EditAccountScreen>Container {
+EditAccountScreen > Container {
     width: 60%;
     height: 30;
     border: thick $background-lighten-2 80%;

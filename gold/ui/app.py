@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import itertools
 import logging
 import re
@@ -8,17 +9,20 @@ from decimal import Decimal
 
 from textual import events, on
 from textual.app import App, ComposeResult
-from textual.containers import Vertical
+from textual.containers import Container, Vertical
 from textual.logging import TextualHandler
 from textual.message import Message
 from textual.reactive import reactive
 from textual.screen import Screen
 from textual.theme import Theme
+from textual.widget import Widget
 from textual.widgets import (
+    Button,
     DataTable,
     Footer,
     Header,
     Input,
+    Label,
     Tree,
 )
 from textual.widgets._tree import TreeNode
@@ -190,6 +194,79 @@ def copy_postings(postings: list[models.Posting]):
     ]
 
 
+class DateFilter(Widget):
+    AUTO_FOCUS = "#start_date"
+    BINDINGS = [
+        ("escape", "escape", "Clear filter"),
+    ]
+
+    class DateChanged(Message):
+        pass
+
+    def compose(self):
+        with Container():
+            yield Label("Date filter")
+            with Container(id="grid", classes="four"):
+                yield Label("Start date")
+                yield Input(
+                    "",
+                    placeholder="Start date",
+                    id="start_date",
+                    validators=[
+                        utils.TimestampValidator(True),
+                    ],
+                )
+                yield Label("End date")
+                yield Input(
+                    "",
+                    placeholder="End date",
+                    id="end_date",
+                    validators=[
+                        utils.TimestampValidator(True),
+                    ],
+                )
+            with Container(id="buttons"):
+                yield Button("Last tax year", variant="success", id="last_tax_year")
+                yield Button("Current tax year", variant="success", id="current_tax_year")
+
+    def clear(self):
+        self.start_date.value = ""
+        self.end_date.value = ""
+
+    @property
+    def start_date(self):
+        return self.query_one("#start_date", Input)
+
+    @property
+    def end_date(self):
+        return self.query_one("#end_date", Input)
+
+    @property
+    def date_range(self):
+        return (self.start_date.value, self.end_date.value)
+
+    def on_input_changed(self, event: Input.Changed):
+        self.post_message(DateFilter.DateChanged())
+
+    def action_escape(self):
+        self.display = False
+        self.clear()
+
+    def on_button_pressed(self, event: Button.Pressed):
+        now = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        tax_year = now.replace(month=4, day=6)
+        if now > tax_year:
+            tax_year = tax_year.replace(year=tax_year.year-1)
+
+        tax_year = tax_year.replace(year=tax_year.year-1)
+        if event.button.id == "last_tax_year":
+            self.start_date.value = tax_year.replace(year=tax_year.year-1).strftime("%Y-%m-%d")
+            self.end_date.value = tax_year.strftime("%Y-%m-%d")
+        elif event.button.id == "current_tax_year":
+            self.start_date.value = tax_year.strftime("%Y-%m-%d")
+            self.end_date.value = tax_year.replace(year=tax_year.year+1).strftime("%Y-%m-%d")
+
+
 class SearchInput(Input):
     def action_scroll_down(self):
         # Focus the postings table
@@ -205,6 +282,7 @@ class MainScreen(Screen):
         ("e", "edit_transaction", "Edit transaction"),
         ("m", "app.push_screen('accounts')", "Accounts screen"),
         ("/", "search", "Search"),
+        ("ctrl+d", "date_filter", "Date filter"),
         ("x", "toggle_closed", "Toggle closed accounts"),
         ("escape", "escape", "Clear filters"),
     ]
@@ -223,6 +301,8 @@ class MainScreen(Screen):
         yield AccountsTree(id="tree")
         with Vertical():
             yield SearchInput(id="search", placeholder="Search")
+            yield DateFilter(id="date_filter")
+
             postings = JournalTable(self.conn, id="postings")
             postings.abbr_accounts = True
             postings.thread_marker = True
@@ -246,8 +326,10 @@ class MainScreen(Screen):
         self.load_data()
 
     def on_input_changed(self, event: Input.Changed):
-        if event.input.id == "search":
-            self.load_data()
+        self.load_data()
+
+    def on_date_filter_date_changed(self, event: DateFilter.DateChanged):
+        self.load_data()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected):
         if event.data_table.id == "postings":
@@ -294,8 +376,9 @@ class MainScreen(Screen):
             tree.root_account = self.root_account
 
     def load_data(self):
-        input_search = self.query_one("#search", Input)
+        input_search = self.query_one("#search", SearchInput)
         text_filter = input_search.value if input_search.display else None
+        date_filter = self.query_one("#date_filter", DateFilter)
         with self.conn.begin() as tx:
             q = (
                 tx.query(models.Posting)
@@ -326,6 +409,9 @@ class MainScreen(Screen):
                 except ArithmeticError:
                     pass
                 q = q.filter(db.or_(*filters))
+
+            if date_filter.display and (dr := date_filter.date_range):
+                q = q.filter(db.between("timestamp", dr[0], dr[1]))
 
             postings = list(q)
 
@@ -370,6 +456,11 @@ class MainScreen(Screen):
             screen.postings = copy_postings(ret[0])
             self.app.push_screen(screen)
 
+    def action_date_filter(self):
+        date_filter = self.query_one(DateFilter)
+        date_filter.display = True
+        date_filter.focus()
+
     def action_delete_transaction(self) -> None:
         self.app.push_screen(
             dialog.Dialog(
@@ -413,11 +504,17 @@ class MainScreen(Screen):
         # Progressively close bits
         table = self.query_one("#details", PostingsTable)
         input = self.query_one("#search", Input)
+        date_filter = self.query_one("#date_filter", DateFilter)
         if table.display:
             table.display = False
         elif input.display:
             input.display = False
             input.value = ""
+            if input.has_focus:
+                self.query_one("#postings", JournalTable).focus()
+        elif date_filter.display:
+            date_filter.display = False
+            date_filter.clear()
             if input.has_focus:
                 self.query_one("#postings", JournalTable).focus()
 
