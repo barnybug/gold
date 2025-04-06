@@ -256,15 +256,15 @@ class DateFilter(Widget):
         now = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         tax_year = now.replace(month=4, day=6)
         if now > tax_year:
-            tax_year = tax_year.replace(year=tax_year.year-1)
+            tax_year = tax_year.replace(year=tax_year.year - 1)
 
-        tax_year = tax_year.replace(year=tax_year.year-1)
+        tax_year = tax_year.replace(year=tax_year.year - 1)
         if event.button.id == "last_tax_year":
-            self.start_date.value = tax_year.replace(year=tax_year.year-1).strftime("%Y-%m-%d")
+            self.start_date.value = tax_year.replace(year=tax_year.year - 1).strftime("%Y-%m-%d")
             self.end_date.value = tax_year.strftime("%Y-%m-%d")
         elif event.button.id == "current_tax_year":
             self.start_date.value = tax_year.strftime("%Y-%m-%d")
-            self.end_date.value = tax_year.replace(year=tax_year.year+1).strftime("%Y-%m-%d")
+            self.end_date.value = tax_year.replace(year=tax_year.year + 1).strftime("%Y-%m-%d")
 
 
 class SearchInput(Input):
@@ -570,10 +570,14 @@ class GoldApp(App):
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))
-        self.run_worker(self.action_imports(force=False), name="imports", exit_on_error=False)
+        self.run_worker(self.import_run(force=False), name="imports", exit_on_error=False)
         return super().compose()
 
     async def action_imports(self, force=True):
+        # This command must run in a worker so the UI remains responsive.
+        self.run_worker(self.import_run(force=False), name="imports", exit_on_error=False)
+
+    async def import_run(self, force):
         self.sub_title = "Checking imports…"
         stats = utils.ImportStats()
         failures = 0
@@ -587,6 +591,7 @@ class GoldApp(App):
                     stats += result
                 self.sub_title = f"Checking imports… ({completed}/{len(awaitables)}) {stats}"
             except Exception:
+                logging.exception("Failed to checking")
                 failures += 1
 
         self.sub_title = f"{stats} {f'({failures} failures)' if failures else ''}"
