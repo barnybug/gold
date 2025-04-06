@@ -110,8 +110,26 @@ class Importer:
         return stats
 
 
-CASH_ACTIONS = ("Card debit", "Deposit", "Interest on cash", "Dividend (Dividend)", "Spending cashback", "Withdrawal")
-SHARE_ACTIONS = ("Market buy", "Market sell", "Transfer in", "Transfer out")
+CASH_ACTIONS = (
+    "Card debit",
+    "Deposit",
+    "Interest on cash",
+    "Dividend (Dividend)",
+    "Spending cashback",
+    "Withdrawal",
+)
+SHARE_ACTIONS = (
+    "Market buy",
+    "Limit buy",
+    "Stop buy",
+    "Stop limit buy",
+    "Market sell",
+    "Limit sell",
+    "Stop sell",
+    "Stop limit sell",
+    "Transfer in",
+    "Transfer out",
+)
 
 
 class CSVImporter(csv.Importer):
