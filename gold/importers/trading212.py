@@ -155,9 +155,10 @@ class CSVImporter(csv.Importer):
 
         if action in CASH_ACTIONS:
             if action == "Deposit":
-                notes = row[header.required("Notes")]
-                if not notes.startswith("Transaction ID:"):
-                    posting = posting._replace(description=notes)
+                if notes_col := header.optional("Notes"):
+                    notes = row[notes_col]
+                    if not notes.startswith("Transaction ID:"):
+                        posting = posting._replace(description=notes)
             elif action == "Card debit":
                 merchant = row[header.required("Merchant name")]
                 posting = posting._replace(payee=merchant)
