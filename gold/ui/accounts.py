@@ -4,6 +4,8 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container
 from textual.message import Message
+from textual.reactive import reactive
+from textual.screen import ModalScreen, Screen
 from textual.validation import Length
 from textual.widgets import (
     Button,
@@ -14,14 +16,8 @@ from textual.widgets import (
     Input,
     Label,
 )
-from textual.reactive import reactive
-from textual.screen import ModalScreen, Screen
 
-from .. import config
-from .. import data
-from .. import db
-from .. import models
-from .. import utils
+from .. import config, data, db, models, utils
 from ..utils import format_timestamp
 
 
@@ -177,8 +173,9 @@ class EditAccountScreen(ModalScreen):
             opened = ""
             closed = ""
 
+        title = self.title or "Title"
         with Container():
-            yield Label(self.title, id="title")
+            yield Label(title, id="title")
             with Container(id="grid"):
                 yield Label("Name")
                 yield Input(name, placeholder="Name", id="name", validators=[Length(1)])
@@ -201,7 +198,7 @@ class EditAccountScreen(ModalScreen):
                     ],
                 )
             with Container(id="buttons"):
-                yield Button(self.title.split()[0], variant="success", id="ok", disabled=True)
+                yield Button(title.split()[0], variant="success", id="ok", disabled=True)
                 yield Button("Cancel", id="cancel")
 
     def on_input_changed(self, event: Input.Changed):
@@ -216,7 +213,7 @@ class EditAccountScreen(ModalScreen):
             opened = utils.parse_timestamp(opened.value) if opened.value else None
             closed = utils.parse_timestamp(closed.value) if closed.value else None
             self.app.pop_screen()
-            event = EditAccountScreen.Submitted(self.account, name.value, opened, closed)
-            self.app.screen.post_message(event)
+            submitted = EditAccountScreen.Submitted(self.account, name.value, opened, closed)
+            self.app.screen.post_message(submitted)
         elif event.button.id == "cancel":
             self.app.pop_screen()
