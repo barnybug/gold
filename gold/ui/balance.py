@@ -123,7 +123,7 @@ class PostingEditor(Screen):
             id=self.posting.id,
             timestamp=timestamp,
             key=self.posting.key,
-            account_id=account if account is not Select.BLANK else None,
+            account_id=account if isinstance(account, int) else None,
             payee=self.query_one("#payee", Input).value,
             description=self.query_one("#description", Input).value,
             amount=amount,
@@ -146,6 +146,7 @@ class TransactionScreen(Screen):
         ("a", "add_row", "Add row"),
         ("d, delete, backspace", "delete_row", "Delete row"),
         ("o", "ok", "OK"),
+        ("b", "balance", "Balance"),
         ("shift+enter", "edit_only", "Edit only"),
         ("escape", "app.pop_screen", "Close"),
     ]
@@ -229,6 +230,14 @@ class TransactionScreen(Screen):
         self.app.push_screen(editor)
         self.edit_only = True
 
+    def action_balance(self):
+        table = self.query_one(BalancingTable)
+        posting = table.postings[table.cursor_row]
+        postings = table.postings[:]
+        total = sum(p.amount for i, p in enumerate(table.postings) if i != table.cursor_row)
+        postings[table.cursor_row] = posting._replace(cost_amount=-total, amount=-total)
+        self.watch_postings(postings)
+
     def on_posting_editor_submitted(self, event: PostingEditor.Submitted):
         table = self.query_one(BalancingTable)
         original = table.postings[table.cursor_row]
@@ -245,6 +254,8 @@ class TransactionScreen(Screen):
                     p = p._replace(payee=event.posting.payee)
                 if original.description == p.description:
                     p = p._replace(description=event.posting.description)
+                if len(table.postings) == 2:  # pair of balancing postings
+                    p = p._replace(amount=-event.posting.amount, cost_amount=-event.posting.cost_amount)
                 postings.append(p)
             else:
                 postings.append(p)
@@ -279,9 +290,6 @@ class TransactionScreen(Screen):
     def transaction_done(self):
         self.postings = []
         self.app.pop_screen()
-
-    def action_quit(self) -> None:
-        self.exit()
 
 
 def apply_postings_changes(
@@ -406,7 +414,6 @@ class BalanceScreen(TransactionScreen):
             loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins)
             for plugin in loaded_plugins:
                 name = plugin.__module__
-                self.logger.info("%s plugin running", name)
                 for prediction in plugin.predict(tx, postings, pending[1:]):
                     # key by value and accounts only (not date/description)
                     key = tuple(sorted((p.account_id, p.amount) for p in prediction))
