@@ -54,7 +54,8 @@ class PostingEditor(Screen):
                 self.account = (
                     tx.query(models.Account).one(id=self.posting.account_id) if self.posting.account_id else None
                 )
-                q = tx.query(models.Account).order_by("name")
+                # only show open accounts
+                q = tx.query(models.Account).filter(db.eq("closed", None)).order_by("name")
                 accounts = list(q)
 
             yield Label("Date")
