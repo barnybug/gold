@@ -15,6 +15,7 @@
       default = pkgs.mkShell {
         packages = with pkgs; [
           python
+          ruff
           uv
         ];
         LD_LIBRARY_PATH = with pkgs; lib.makeLibraryPath [zlib stdenv.cc.cc]; # numpy
