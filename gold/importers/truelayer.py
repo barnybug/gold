@@ -124,7 +124,7 @@ class Balance:
 def make_balance(row: dict):
     return Balance(
         update_timestamp=utils.parse_timestamp(row["update_timestamp"]),
-        current=Decimal("%.02f" % row["current"]),
+        current=Decimal("{:.2f}".format(row["current"])),
         currency=row["currency"],
     )
 

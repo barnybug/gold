@@ -2,7 +2,7 @@ from .. import config
 
 
 def load_plugin(name: str, cfg: config.Config):
-    mod = __import__("gold.plugins.%s" % name, fromlist=["gold.plugins"])
+    mod = __import__(f"gold.plugins.{name}", fromlist=["gold.plugins"])
     return mod.create(cfg)
 
 

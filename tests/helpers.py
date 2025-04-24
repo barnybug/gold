@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Iterable
+from collections.abc import Iterable
 
 from gold import data
 from gold import db

@@ -7,8 +7,8 @@ from typing import NamedTuple, Optional
 class Account(NamedTuple):
     id: int
     name: str
-    opened: Optional[datetime] = None
-    closed: Optional[datetime] = None
+    opened: datetime | None = None
+    closed: datetime | None = None
 
     @property
     def abbr(self):
@@ -16,7 +16,7 @@ class Account(NamedTuple):
 
 
 class Assertion(NamedTuple):
-    id: Optional[int]
+    id: int | None
     timestamp: datetime
     account_id: int | None
     amount: Decimal
@@ -24,18 +24,18 @@ class Assertion(NamedTuple):
 
 
 class Posting(NamedTuple):
-    id: Optional[int]
+    id: int | None
     timestamp: datetime
     key: bytes | None
     account_id: int | None
-    payee: Optional[str]
-    description: Optional[str]
+    payee: str | None
+    description: str | None
     amount: Decimal
     currency: str
     cost_amount: Decimal
     cost_currency: str
-    transaction_id: Optional[int] = None
-    source_id: Optional[int] = None
+    transaction_id: int | None = None
+    source_id: int | None = None
     pending: bool = False
 
     def __str__(self) -> str:
@@ -49,4 +49,4 @@ class Source(NamedTuple):
 
 
 class Transaction(NamedTuple):
-    id: Optional[int]
+    id: int | None

@@ -13,7 +13,8 @@ from .. import config, data, db, models
 
 class Importer(csv.Importer):
     def _csv_config(self):
-        # Order date,Completion date,Transaction type,Investments,Product Wrapper,Account Number,Source investment,Amount,Quantity,Price per unit,Reference Number,Status,
+        # Order date,Completion date,Transaction type,Investments,Product Wrapper,Account Number,Source investment,
+        # Amount,Quantity,Price per unit,Reference Number,Status,
         return config.CSV(
             amount="Amount",
             date="Order date",
