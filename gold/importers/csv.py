@@ -3,7 +3,7 @@ import logging
 import shutil
 from collections import defaultdict
 from collections.abc import Iterator
-from datetime import timezone
+from datetime import timezone, UTC
 from pathlib import Path
 
 from gold import rules
@@ -189,7 +189,7 @@ class Importer:
                 balance, currency = utils.parse_value(row[balance_col], currency)
                 balances[account_name].append(
                     (
-                        date.replace(hour=23, minute=59, second=59).astimezone(timezone.utc),
+                        date.replace(hour=23, minute=59, second=59).astimezone(UTC),
                         balance,
                         currency,
                     )

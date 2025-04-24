@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, UTC
 from decimal import Decimal
 import hashlib
 from pathlib import Path
@@ -12,7 +12,7 @@ from . import models
 
 
 def utcnow():
-    return datetime.utcnow().replace(tzinfo=timezone.utc)
+    return datetime.utcnow().replace(tzinfo=UTC)
 
 
 def sum_cost_amount(postings: list[models.Posting]):
@@ -121,7 +121,7 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
             if not normalize:
                 return ret
             if ret.tzinfo is not None:
-                ret = ret.astimezone(timezone.utc)
+                ret = ret.astimezone(UTC)
             return ret.replace(tzinfo=None, microsecond=0)
         except ValueError:
             pass
@@ -130,7 +130,7 @@ def parse_timestamp(s: str, normalize: bool = True) -> datetime:
     if m := re.fullmatch(r"(.+)\.(\d{6})\d+Z$", s):
         return parse_timestamp(m.expand(r"\1.\2Z"))
 
-    raise ValueError("Unparseable timestamp: %r" % s)
+    raise ValueError(f"Unparseable timestamp: {s!r}")
 
 
 class TimestampValidator(Validator):
@@ -172,8 +172,8 @@ class CurrencyValidator(Validator):
 class ImportStats:
     records: int = 0
     created: int = 0
-    earliest: Optional[datetime] = None
-    latest: Optional[datetime] = None
+    earliest: datetime | None = None
+    latest: datetime | None = None
 
     @staticmethod
     def postings(postings, created: int):

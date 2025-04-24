@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 import shutil
 import tempfile
-from typing import Callable
+from collections.abc import Callable
 import webbrowser
 
 from rich import print
@@ -63,6 +63,7 @@ def rename_account(i, log, old, new):
     log.entries = list(filter(None, (rename_account_entry(log, entry, old, new) for entry in log.entries)))
     return log
 
+
 class Commands:
     def __init__(self):
         self.cfg = config.load()
@@ -89,7 +90,6 @@ class Commands:
 
             case "rename":
                 rebuild(self.cfg, journal, partial(rename_account, old=args.old, new=args.new))
-
 
             case "show":
                 ids = expand_ids(args.id, len(journal))
@@ -157,7 +157,9 @@ class Commands:
         return parser
 
 
-def rebuild(cfg: config.Config, journal: data.Journal, fn: Callable[[int, data.Log], data.Log | None] = lambda i, log: log):
+def rebuild(
+    cfg: config.Config, journal: data.Journal, fn: Callable[[int, data.Log], data.Log | None] = lambda i, log: log
+):
     print("Checking existing integrity:")
     conn = db.connect(cfg.data)
     with conn.begin() as tx:

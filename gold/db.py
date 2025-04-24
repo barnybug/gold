@@ -1,12 +1,12 @@
+import logging
+import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from decimal import Decimal
 from functools import cache
-import logging
 from pathlib import Path
-import sqlite3
-from typing import Generic, NamedTuple, TypeVar, Type
+from typing import Generic, NamedTuple, TypeVar
 
 
 class Connection:
@@ -84,7 +84,7 @@ T = TypeVar("T", bound=NamedTuple)
 
 @dataclass
 class Query(Generic[T]):
-    cls: Type[T]
+    cls: type[T]
     tx: "Transaction"
     terms: list = field(default_factory=list)
     order: str | None = None
@@ -295,7 +295,7 @@ sqlite3.register_converter("decimalint", convert_decimal)
 
 def adapt_datetime(val: datetime):
     if val.tzinfo:  # convert to UTC for storage
-        val = val.astimezone(timezone.utc).replace(tzinfo=None)
+        val = val.astimezone(UTC).replace(tzinfo=None)
     return val.isoformat(" ")
 
 
@@ -315,7 +315,7 @@ def convert_timestamp(val: bytes):
         microseconds = 0
 
     val = datetime(year, month, day, hours, minutes, seconds, microseconds)
-    return val.replace(tzinfo=timezone.utc)
+    return val.replace(tzinfo=UTC)
 
 
 sqlite3.register_converter("timestamp", convert_timestamp)

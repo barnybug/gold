@@ -1,6 +1,6 @@
 import codecs
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from decimal import Decimal
 from pathlib import Path
 from gold import utils
@@ -46,7 +46,7 @@ class Importer(csv.Importer):
             return super()._dispatch(tx, path, header, reader, icfg)
         elif "Price" in header.columns:
             stats = self._process_balance(tx, path, header, reader, icfg)
-            timestamp = datetime.fromtimestamp(path.stat().st_ctime, timezone.utc)
+            timestamp = datetime.fromtimestamp(path.stat().st_ctime, UTC)
             archive_name = f"balances-{timestamp:%Y-%m-%d}.csv"
             self._archive(path, icfg, archive_name)
             return stats
@@ -66,7 +66,7 @@ class Importer(csv.Importer):
         qty_col = header.required("Qty")
 
         entries = []
-        timestamp = datetime.fromtimestamp(path.stat().st_ctime, timezone.utc).replace(microsecond=0)
+        timestamp = datetime.fromtimestamp(path.stat().st_ctime, UTC).replace(microsecond=0)
         assert icfg.account
 
         for row in reader:

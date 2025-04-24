@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from decimal import Decimal
 
 from gold import db
@@ -55,7 +55,7 @@ def test_amount(tmp_db: db.Connection):
         assert tx.fetchall() == [
             (
                 1,
-                datetime(2023, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+                datetime(2023, 1, 2, 3, 4, 5, tzinfo=UTC),
                 posting.key,
                 account.id,
                 None,

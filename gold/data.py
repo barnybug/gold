@@ -56,7 +56,7 @@ def dedup_entries(tx: db.Transaction, entries: list):
 class AddPostingEntry(NamedTuple):
     posting: models.Posting
     account: str
-    transaction: Optional[str]
+    transaction: str | None
 
     def apply(self, tx: db.Transaction, tx_lookup: dict):
         posting = self.posting
@@ -199,7 +199,7 @@ class Journal:
         )
         return self.write(log, tx)
 
-    def write(self, log: Log, tx: Optional[db.Transaction] = None, commit: bool = True) -> int:
+    def write(self, log: Log, tx: db.Transaction | None = None, commit: bool = True) -> int:
         rows = None
         # Commit to database, then append to journal
         if tx:

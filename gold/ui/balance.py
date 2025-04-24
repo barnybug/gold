@@ -400,7 +400,7 @@ class BalanceScreen(TransactionScreen):
                 if p.id not in self.skipped
             ]
 
-            self.app.sub_title = "%s pending" % len(pending)
+            self.app.sub_title = f"{len(pending)} pending"
 
             if not pending:
                 self.proposals = []
