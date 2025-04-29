@@ -32,15 +32,15 @@ class Importer(csv.Importer):
         account_name,
         txref,
     ):
-        if posting.description in ("Cash Out For Buy", "Cash In From Sale", "Cash In"):
+        if posting.description in ("Cash Out For Buy", "Cash In From Sale", "Cash In", "Cash Out"):
             return []  # ignored
 
         if re.match(r"(Cash |Tax Relief)", posting.description):
             return super()._create_entries(header, row, posting, account_name, None)
 
-        if not posting.description.startswith("Buy") and not posting.description.startswith("Sale"):
-            raise csv.InvalidFormat(f"Unhandled transaction {posting.description:r} fidelity import")
-        # Sale untested
+        # "Buy", "Buy From Regular Savings Plan", "Buy For Switch", "Sell For Switch"
+        if not posting.description.startswith("Buy") and not posting.description.startswith("Sell"):
+            raise csv.InvalidFormat(f"Unhandled transaction {posting.description!r} fidelity import")
 
         investment_name = row[header.required("Investments")]
         symbol = {"Fidelity Cash Fund W - ACC": "BD1RHT8", "HSBC FTSE All World Index Fund C Acc": "BMJJJF9"}[
