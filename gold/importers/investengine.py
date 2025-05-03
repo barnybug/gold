@@ -45,11 +45,11 @@ class Importer(csv.Importer):
         if status == "Processing":
             return []  # ignore SIPP rebates until they're done
 
-        if posting.description in ("SIPP top up", "SIPP rebate", "Top up"):
+        if posting.description in ("SIPP top up", "SIPP rebate", "Top up", "Dividend"):
             return super()._create_entries(header, row, posting, account_name, None)
 
         if posting.description not in ("Purchase", "Sale"):
-            raise csv.InvalidFormat(f"Unhandled transaction {posting.description} invest engine import")
+            raise csv.InvalidFormat(f"Unhandled transaction {posting.description!r} invest engine import")
         # Sale untested
 
         # parse full description for units, price, and symbol
