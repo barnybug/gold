@@ -575,7 +575,7 @@ class GoldApp(App):
 
     async def action_imports(self, force=True):
         # This command must run in a worker so the UI remains responsive.
-        self.run_worker(self.import_run(force=False), name="imports", exit_on_error=False)
+        self.run_worker(self.import_run(force), name="imports", exit_on_error=False)
 
     async def import_run(self, force):
         self.sub_title = "Checking imports…"
