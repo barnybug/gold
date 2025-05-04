@@ -60,7 +60,7 @@ class Importer(csv.Importer):
 
         _, units, investment_name, price, external_ref = m.groups()
 
-        symbol = {"iShares UK Gilts 0-5yr": "IGL5", "Xtrackers GBP Overnight Rate Swap": "XSTR"}[investment_name]
+        symbol = utils.NAME_TO_SYMBOL[investment_name]
 
         units = Decimal(units)
         # Pair: asset + cash

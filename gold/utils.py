@@ -1,14 +1,14 @@
-from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta, UTC
-from decimal import Decimal
 import hashlib
-from pathlib import Path
 import re
-from textual.validation import ValidationResult, Validator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
 from typing import Optional
 
-from . import db
-from . import models
+from textual.validation import ValidationResult, Validator
+
+from . import db, models
 
 
 def utcnow():
@@ -209,3 +209,13 @@ def assertion_due(tx: db.Transaction, account_name: str, now: datetime, currency
     last_assertion = q.first()
     before = now - timedelta(days=30)
     return last_assertion is None or last_assertion.timestamp < before
+
+
+# Fidelity, InvestEngine don't provide symbols in transactions.
+NAME_TO_SYMBOL = {
+    "Fidelity Cash Fund W - ACC": "BD1RHT8",
+    "HSBC FTSE All World Index Fund C Acc": "BMJJJF9",
+    "SPDR Bloomberg Barclays 15+ Year Gilt": "GLTL",
+    "Xtrackers GBP Overnight Rate Swap": "XSTR",
+    "iShares UK Gilts 0-5yr": "IGL5",
+}

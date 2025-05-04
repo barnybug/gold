@@ -43,9 +43,7 @@ class Importer(csv.Importer):
             raise csv.InvalidFormat(f"Unhandled transaction {posting.description!r} fidelity import")
 
         investment_name = row[header.required("Investments")]
-        symbol = {"Fidelity Cash Fund W - ACC": "BD1RHT8", "HSBC FTSE All World Index Fund C Acc": "BMJJJF9"}[
-            investment_name
-        ]
+        symbol = utils.NAME_TO_SYMBOL[investment_name]
 
         units = Decimal(row[header.required("Quantity")])
         # Pair: asset + cash
