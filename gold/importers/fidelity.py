@@ -1,17 +1,126 @@
 import codecs
 import re
+import tempfile
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from playwright.async_api import Playwright, TimeoutError, expect
+
 from gold import utils
-from gold.importers import csv
 
 from .. import config, data, db, models
+from . import csv
+from .browser import BrowserImporter
 
 
-class Importer(csv.Importer):
+class Importer(BrowserImporter):
+    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+        assert self.icfg.accounts
+        await page.goto("https://www.fidelity.co.uk")
+
+        try:
+            # Check there's no cookie popup
+            await page.get_by_label("Accept all").click(timeout=1000)
+            self.logger.debug("Accepted Cookies")
+        except TimeoutError:
+            pass
+
+        log_in = page.get_by_role("tab", name="Log in", exact=True).locator("visible=true")
+        back_to_accounts = page.get_by_label("Back to account summary").locator("visible=true")
+
+        await expect(log_in.or_(back_to_accounts).first).to_be_visible()
+        if await log_in.is_visible():
+            self.logger.debug("Logging in")
+            await log_in.click()
+
+            email, password = await self.get_credentials()
+
+            self.logger.debug("Entering username")
+            await page.get_by_label("Username input").fill(email)
+            await page.get_by_label("Next").click()
+
+            self.logger.debug("Entering password")
+            await page.get_by_label("Password input").fill(password)
+            await page.get_by_role("button", name="Log in").click()
+
+            # Wait for security code
+            await page.wait_for_url("https://www.fidelity.co.uk/secure/dashboard/#/inv/summary", timeout=120_000)
+        else:
+            self.logger.debug("Already logged in")
+            await back_to_accounts.click()
+
+        try:
+            # Check there's no interstitial popup
+            await page.get_by_label("Close", exact=True).click(timeout=2000)
+            self.logger.debug("Closed popup")
+        except TimeoutError:
+            pass
+
+        self.logger.debug("Navigating to transaction history")
+        await page.get_by_role("link", name="Transaction history").click()
+        # Accounts drop-down
+        await page.locator("css=#ledger-drawer-section").click()
+
+        rows = await page.locator("css=li[data-identifier='Direct']").all()
+        stats = utils.ImportStats()
+
+        for row in rows:
+            # get span with class "account-id"
+            account_id = await row.locator("css=span[class='account-id']").text_content()
+            balance = await row.locator("css=span[class='account-bal']").text_content()
+            account_name = self.icfg.accounts[account_id]
+
+            self.logger.debug(f"Account {account_name} ({account_id}) balance {balance}")
+            balance = re.sub(r"[£,]", "", balance)
+
+            # check if cash balance has changed
+            balances = self.state.setdefault("balances", {})
+            if balance == balances.get(account_name):
+                self.logger.info(f"{account_name}: Skipped, no change in balance")
+                continue
+
+            balances[account_name] = balance
+
+            self.logger.debug("Selecting row")
+            await row.click()
+
+            await page.get_by_label("Please select the timeframe").select_option("Last 90 days")
+
+            self.logger.debug("Downloading CSV")
+            await page.get_by_role(
+                "button", name="Available formats to download the transaction history report."
+            ).click()
+            async with page.expect_download() as download_info:
+                await page.get_by_role("link", name="Export as a CSV").click()
+            download = await download_info.value
+            tmpfile = tempfile.NamedTemporaryFile(
+                prefix=account_name.replace(":", "_") + "_", suffix=".csv", delete=False
+            )
+            dest = Path(tmpfile.name)
+            await download.save_as(dest)
+            self.logger.info(f"Download successful {dest}")
+
+            await page.get_by_role("link", name="Clear filters").click()
+            await page.locator("#ledger-drawer-section").click()
+
+            stats += self._process(tx, dest, account_name)
+            dest.unlink()
+
+        return stats
+
+    def _process(self, tx, filename: Path, account_name: str):
+        icfg = config.Importer(
+            module="csv",
+            source=self.icfg.source,
+            account=account_name,
+        )
+        csv_importer = CSVImporter(self.cfg, icfg)
+        return csv_importer.process(tx, filename)
+
+
+class CSVImporter(csv.Importer):
     def _csv_config(self):
         # Order date,Completion date,Transaction type,Investments,Product Wrapper,Account Number,Source investment,
         # Amount,Quantity,Price per unit,Reference Number,Status,
@@ -68,7 +177,3 @@ class Importer(csv.Importer):
 
         entries = [data.AddPostingEntry(posting, account_name, txref) for posting in postings]
         return entries
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

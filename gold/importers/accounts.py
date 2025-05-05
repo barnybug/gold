@@ -1,17 +1,13 @@
 import argparse
 import csv
-
 from pathlib import Path
 
+from .. import config, data, db, utils
 from .csv import Header
-from .. import config
-from .. import data
-from .. import db
-from .. import utils
 
 
 class Importer:
-    def __init__(self, cfg: config.Config):
+    def __init__(self, cfg: config.Config, icfg: config.Importer):
         self.cfg = cfg
 
     def process(self, tx: db.Transaction, path: Path, args: argparse.Namespace):
@@ -68,7 +64,3 @@ class Importer:
                 stats = self.process(tx, Path(path), args)
             total_stats += stats
         return total_stats
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

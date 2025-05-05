@@ -1,22 +1,18 @@
-from datetime import datetime, timedelta
 import itertools
-from functools import cache
 import logging
+from datetime import datetime, timedelta
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import joblib
-
 from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import make_pipeline, Pipeline
 from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 
-from .. import config
-from .. import db
-from .. import models
-
+from .. import config, db, models
 
 logger = logging.getLogger("plugins.ml")
 
@@ -135,7 +131,7 @@ class Plugin:
         posting = postings[0]
 
         if self.model is None:
-            path = self.cfg.data / "classifier.pickle"
+            path = self.cfg.data / "ml-classifier.pickle"
             self.model = Model.load_or_train(path, tx)
             logger.debug("Loaded model: %s", path)
             if self.model is None:

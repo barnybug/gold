@@ -61,7 +61,7 @@ class LogsScreen(Screen, logging.Handler):
         text = Text.assemble(
             (f"{record.levelname:5s}", self.LEVEL_COLOUR[record.levelno]),
             " ",
-            (f"{record.name:12s}", "sea_green3"),
+            (f"{record.name:22s}", "sea_green3"),
             " ",
             self.format(record),
         )

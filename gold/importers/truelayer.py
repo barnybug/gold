@@ -1,28 +1,26 @@
 import asyncio
-from collections import defaultdict
 import datetime
-from dataclasses import dataclass
-from decimal import Decimal
-import aiohttp.web
 import json
 import logging
-import time
 import re
 import secrets
 import sys
-from typing import Any
+import time
 import urllib.parse
 import webbrowser
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
 
-from gold import rules
+import aiohttp.web
 import httpx
 from rich.pretty import pretty_repr
 
-from .. import config
-from .. import data
-from .. import db
-from .. import models
-from .. import utils
+from gold import rules
+
+from .. import config, data, db, models, utils
+from ..importers import Importer as BaseImporter
 
 
 def format_iso_datetime(timestamp_s: float) -> str:
@@ -129,21 +127,11 @@ def make_balance(row: dict):
     )
 
 
-class Importer:
-    def __init__(self, cfg: config.Config):
-        self.cfg = cfg
-
-    async def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
-        source = Source(self.cfg, cfg.source)
-        with conn.begin() as tx:
-            return await source.process(tx, force)
-
-
 DEFAULT_TIMEOUT_CONFIG = httpx.Timeout(timeout=30.0)  # slow Amex
 
 
 def write_transactions(transactions: list[Transaction], account: str, pending: bool):
-    """debugging"""
+    """Useful for debugging"""
     with open("transactions.jl", "a+") as f:
         for t in transactions:
             f.write(
@@ -163,36 +151,20 @@ def write_transactions(transactions: list[Transaction], account: str, pending: b
             f.write("\n")
 
 
-class Source:
-    def __init__(self, cfg: config.Config, key: str):
-        self.logger = logging.getLogger(key)
-        self.cfg = cfg
-        self.key = key
-        self.state_path = cfg.data / f"truelayer.{key}.state"
-        if self.state_path.exists():
-            self._load_state()
-        else:
-            self.state = {}
+class Importer(BaseImporter):
+    def __init__(self, cfg: config.Config, icfg: config.Importer):
+        super().__init__(cfg, icfg)
         assert self.cfg.truelayer
-        self.oauth_manager = _OAuthManager(key, self.cfg.truelayer, self.logger, self.state)
+        self.oauth_manager = _OAuthManager(self.icfg.source, self.cfg.truelayer, self.logger, self.state)
 
-    def _load_state(self):
-        with self.state_path.open("r") as f:
-            self.state = json.load(f)
+    async def run(self, conn: db.Connection, force: bool):
+        if not force and not self.refresh_due():
+            return utils.ImportStats()
 
-    def _save_state(self):
-        with self.state_path.open("w") as f:
-            json.dump(self.state, f, indent=2, sort_keys=True)
+        with conn.begin() as tx:
+            return await self._run(tx, force)
 
-    async def process(self, tx: db.Transaction, force: bool):
-        if not force:
-            if last_refresh := self.state.get("last_refresh"):
-                last_refresh = datetime.datetime.fromtimestamp(last_refresh)
-                age = datetime.datetime.now() - last_refresh
-                if age < datetime.timedelta(hours=8):
-                    self.logger.info("Skipped (Last refresh: %s)", last_refresh)
-                    return utils.ImportStats()
-
+    async def _run(self, tx: db.Transaction, force: bool):
         await self.oauth_manager.get_access_token()
         self._save_state()
 
@@ -203,72 +175,9 @@ class Source:
         entries = []
         for typ in types:
             for account_id, cfg in self.state[typ].items():
-                account = tx.query(models.Account).lookup(name=cfg["account"])
+                await self.process_account(tx, account_id, cfg, typ, entries)
 
-                self.logger.debug(f"Fetching {cfg['account']} ({account_id})")
-                pending = await self._fetch_transactions(account_id, cfg, typ, True)
-                confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
-
-                previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
-
-                # Remove already confirmed transactions from list to be unable to match previous pending postings
-                new_confirmed = []
-                for trn in confirmed:
-                    existing_posting = next(iter(tx.query(models.Posting).filter_by(key=trn.key, pending=False)), None)
-                    if not existing_posting:
-                        new_confirmed.append(trn)
-
-                new_transactions, confirmations, rescinded = self.deduplicate_logic(
-                    pending, new_confirmed, previous_pending
-                )
-                self.logger.info(
-                    "% -10s Pending%- 2d Confirmed%- 4d New%- 2d Confirmations%- 2d Rescinded%- 2d "
-                    "Pending postings%- 2d",
-                    cfg["account"].split(":")[-1],
-                    len(pending),
-                    len(confirmed),
-                    len(new_confirmed),
-                    len(confirmations),
-                    len(rescinded),
-                    len(previous_pending),
-                )
-
-                # New transactions => AddPostingEntry
-                for trn in new_transactions:
-                    # self.logger.debug(trn)
-                    transaction = None
-                    if trn.meta.get("provider_category") == "EXCHANGE":
-                        # Pair currency exchange transactions automatically
-                        transaction = trn.provider_transaction_id
-
-                    posting = self.transaction_to_posting(trn, cfg["account"])
-                    entry = data.AddPostingEntry(posting, cfg["account"], transaction)
-                    entries.append(entry)
-
-                # Confirmations => UpdatePostingEntry
-                for posting, ctrn in confirmations:
-                    entries.append(self.update_pending_entry(posting, ctrn, cfg["account"]))
-
-                # Rescinded => DeletePostingEntry
-                for posting in rescinded:
-                    entry = data.DeletePostingEntry(posting.key)
-                    entries.append(entry)
-
-                if utils.assertion_due(tx, cfg["account"], utils.utcnow()):
-                    # add assertions periodically
-                    balance = await self._fetch_balance(account_id, cfg, typ)
-                    assertion = models.Assertion(
-                        id=None,
-                        timestamp=balance.update_timestamp,
-                        account_id=None,
-                        amount=balance.current,
-                        currency=balance.currency,
-                    )
-                    entry = data.AddAssertionEntry(assertion, cfg["account"])
-                    entries.append(entry)
-
-        self.state["last_refresh"] = int(time.time())
-        self._save_state()
+        self._save_state(refreshed=True)
 
         entries = data.dedup_entries(tx, entries)
         if not entries:
@@ -278,11 +187,78 @@ class Source:
         created = journal.log(
             tx,
             entries,
-            description=f"Truelayer fetch for {self.key}",
-            source={"truelayer": self.key},
+            description=f"Truelayer fetch for {self.icfg.source}",
+            source={"truelayer": self.icfg.source},
         )
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         return utils.ImportStats.postings(postings, created)
+
+    async def process_account(self, tx, account_id, cfg, typ, entries):
+        assert self.icfg.accounts
+        if cfg["liability"] and (name := cfg["name"] + " Liability") and (value := self.icfg.accounts.get(name)):
+            account_name = value
+        else:
+            account_name = self.icfg.accounts[cfg["name"]]
+        account = tx.query(models.Account).lookup(name=account_name)
+
+        self.logger.debug(f"Fetching {account_name} ({account_id})")
+        pending = await self._fetch_transactions(account_id, cfg, typ, True)
+        confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
+
+        previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
+
+        # Remove already confirmed transactions from list to be unable to match previous pending postings
+        new_confirmed = []
+        for trn in confirmed:
+            existing_posting = next(iter(tx.query(models.Posting).filter_by(key=trn.key, pending=False)), None)
+            if not existing_posting:
+                new_confirmed.append(trn)
+
+        new_transactions, confirmations, rescinded = self.deduplicate_logic(pending, new_confirmed, previous_pending)
+        self.logger.info(
+            "% -10s Pending%- 2d Confirmed%- 4d New%- 2d Confirmations%- 2d Rescinded%- 2d Pending postings%- 2d",
+            account_name.split(":")[-1],
+            len(pending),
+            len(confirmed),
+            len(new_confirmed),
+            len(confirmations),
+            len(rescinded),
+            len(previous_pending),
+        )
+
+        # New transactions => AddPostingEntry
+        for trn in new_transactions:
+            # self.logger.debug(trn)
+            transaction = None
+            if trn.meta.get("provider_category") == "EXCHANGE":
+                # Pair currency exchange transactions automatically
+                transaction = trn.provider_transaction_id
+
+            posting = self.transaction_to_posting(trn, account_name)
+            entry = data.AddPostingEntry(posting, account_name, transaction)
+            entries.append(entry)
+
+        # Confirmations => UpdatePostingEntry
+        for posting, ctrn in confirmations:
+            entries.append(self.update_pending_entry(posting, ctrn, account_name))
+
+        # Rescinded => DeletePostingEntry
+        for posting in rescinded:
+            entry = data.DeletePostingEntry(posting.key)
+            entries.append(entry)
+
+        if utils.assertion_due(tx, account_name, utils.utcnow()):
+            # add assertions periodically
+            balance = await self._fetch_balance(account_id, cfg, typ)
+            assertion = models.Assertion(
+                id=None,
+                timestamp=balance.update_timestamp,
+                account_id=None,
+                amount=balance.current,
+                currency=balance.currency,
+            )
+            entry = data.AddAssertionEntry(assertion, account_name)
+            entries.append(entry)
 
     def deduplicate_logic(
         self,
@@ -299,8 +275,8 @@ class Source:
         for trn in confirmed:
             confirmed_by_loose_key[trn.loose_key].append(trn)
 
-        # write_transactions(pending, self.key, True)
-        # write_transactions(confirmed, self.key, False)
+        # write_transactions(pending, self.icfg.source, True)
+        # write_transactions(confirmed, self.icfg.source, False)
 
         # Compare previous to current pending transactions
         confirmations = []
@@ -320,7 +296,7 @@ class Source:
             # non-working days, allows up to 5 days offset.
             exact_methods = [("exact", confirmed_by_key, posting.key)]
             loose_methods = [
-                ("loose %d" % days, confirmed_by_loose_key, loose_key(posting, days)) for days in range(-1, 6)
+                (f"loose {days}", confirmed_by_loose_key, loose_key(posting, days)) for days in range(-1, 6)
             ]
             for method, lookup, key in exact_methods + loose_methods:
                 if ctrns := lookup.get(key):
@@ -396,16 +372,12 @@ class Source:
             self.logger.info("%d accounts", len(accounts))
             for account in accounts:
                 config_account = config_accounts.setdefault(account["account_id"], {})
-                config_account.setdefault("name", account["display_name"])
-                config_account.setdefault("liability", typ == "cards" and account["card_type"] == "CREDIT")
+                config_account["name"] = name = account["display_name"]
+                config_account["liability"] = typ == "cards" and account["card_type"] == "CREDIT"
                 config_account.setdefault("enabled", True)
-                # TODO: UI prompt
-                bank = self.key.title()
-                if "account" not in config_account:
-                    if typ == "cards" and account["card_type"] == "CREDIT":
-                        config_account["account"] = f"Liabilities:{bank}:CreditCard"
-                    else:
-                        config_account["account"] = f"Assets:{bank}:Current"
+                if name not in self.icfg.accounts:
+                    self.logger.warning("Account %s not found in config (%s)", name, list(self.icfg.accounts or {}))
+                    # TODO: UI prompt
                 config_account.setdefault("from", int(time.time()) - self.CUTOFF)
 
         self._save_state()
@@ -450,7 +422,7 @@ class Source:
 
     async def _fetch_balance(self, account_id: str, account: dict[str, Any], typ: str) -> Balance:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
-        self.logger.info(f'Fetching balance for {account["account"]} ' f"({account_id}).")
+        self.logger.info(f"Fetching balance for {account['account']} ({account_id}).")
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.get(
                 url,
@@ -461,7 +433,7 @@ class Source:
             self.logger.error("Error fetching balance: %s", r.text)
             r.raise_for_status()
         results = r.json().get("results", [])
-        self.logger.info(f"Fetched {len(results)} balances for " f'{account["name"]} ({account_id}).')
+        self.logger.info(f"Fetched {len(results)} balances for {account['name']} ({account_id}).")
         self.logger.debug("balances:\n%s", pretty_repr(results))
         return make_balance(results[-1])
 
@@ -621,9 +593,7 @@ class _OAuthManager:
 
             # TODO: modal dialog from ui
             print(
-                f"Please navigate to the following URL to complete the "
-                f"authorization process:\n\n"
-                f"{index_link}\n\n",
+                f"Please navigate to the following URL to complete the authorization process:\n\n{index_link}\n\n",
                 file=sys.stderr,
             )
 
@@ -656,7 +626,3 @@ class _OAuthManager:
             }
         )
         return f"https://auth.truelayer.com/?{qs}"
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

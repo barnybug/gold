@@ -1,20 +1,19 @@
 import argparse
-from functools import partial
+import asyncio
+import inspect
 import logging
-from pathlib import Path
 import shutil
 import tempfile
-from collections.abc import Callable
 import webbrowser
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
 
 from rich import print
 from rich.logging import RichHandler
 from textual_serve.server import Server
 
-from . import checks
-from . import config
-from . import db
-from . import data
+from . import checks, config, data, db
 from .ui.app import GoldApp
 
 
@@ -73,10 +72,17 @@ class Commands:
         with conn.begin() as tx:
             db.create_schema(tx)
 
+        matches = [i for i in self.cfg.importers if i.module == args.format and i.source == args.source]
+        if matches:
+            icfg = matches[0]
+        else:
+            raise ValueError(f"Importer not found for format '{args.format}' and source '{args.source}'")
         mod = __import__(f"gold.importers.{args.format}", fromlist=["gold.importers"])
-        importer = mod.create(self.cfg)
-        stats = importer.run(conn, sources=args.source)
-        print(str(stats))
+        importer = mod.Importer(self.cfg, icfg)
+        result = importer.run(conn, force=True)
+        if inspect.isawaitable(result):
+            result = asyncio.run(result)
+        print(str(result))
 
     def journal(self, args):
         journal = data.Journal.open(self.cfg)
@@ -131,7 +137,7 @@ class Commands:
 
         import_parser = subparsers.add_parser("import")
         import_parser.add_argument("format")
-        import_parser.add_argument("source", nargs="*")
+        import_parser.add_argument("source")
         import_parser.add_argument("--account")
         import_parser.set_defaults(func=self.import_)
 

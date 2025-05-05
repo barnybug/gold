@@ -2,6 +2,7 @@
   description = "Basic flake using uv2nix";
 
   inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     uv2nix = {
       url = "github:pyproject-nix/uv2nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -14,12 +15,15 @@
     shells = {
       default = pkgs.mkShell {
         packages = with pkgs; [
+          nodejs
+          playwright-driver.browsers
           python
           pyright
           ruff
           uv
         ];
         LD_LIBRARY_PATH = with pkgs; lib.makeLibraryPath [zlib stdenv.cc.cc]; # numpy
+        PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
         UV_PYTHON_DOWNLOADS = "never";
         shellHook = ''
           unset PYTHONPATH
