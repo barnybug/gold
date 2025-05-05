@@ -3,18 +3,19 @@ import logging
 import shutil
 from collections import defaultdict
 from collections.abc import Iterator
-from datetime import timezone, UTC
+from datetime import UTC, timezone
+from functools import cache
 from pathlib import Path
 
-from gold import rules
-
-from .. import config, data, db, models, utils
+from .. import config, data, db, models, rules, utils
+from ..importers import Importer as BaseImporter
 
 
 class Header:
     def __init__(self, columns):
         self.columns = columns
         self.lookup = {s.lower(): i for i, s in enumerate(columns)}
+        self.logged = set()
 
     def optional(self, candidates):
         if candidates is None:
@@ -23,7 +24,9 @@ class Header:
             candidates = [candidates.lower()]
         for c in candidates:
             if (i := self.lookup.get(c)) is not None:
-                logging.debug("Column %d: %r -> %s", i, c, candidates[0])
+                if c not in self.logged:
+                    logging.debug("Column %d: %r -> %s", i, c, candidates[0])
+                    self.logged.add(c)
                 return i
         return None
 
@@ -46,25 +49,21 @@ class AccountNotFound(Exception):
     pass
 
 
-class Importer:
-    def __init__(self, cfg: config.Config):
-        self.cfg = cfg
-        self.logger = logging.getLogger(self.__module__.split(".")[-1])
-
+class Importer(BaseImporter):
     def _open(self, path: Path):
         return path.open(encoding="utf-8-sig")  # Swallows BOM when present
 
-    def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
-        if icfg.csv is None:
-            icfg.csv = self._csv_config()
+    def process(self, tx: db.Transaction, path: Path):
+        if self.icfg.csv is None:
+            self.icfg.csv = self._csv_config()
         with self._open(path) as f:
             reader = csv.reader(f)
-            for _ in range(icfg.csv.skiprows):
+            for _ in range(self.icfg.csv.skiprows):
                 next(reader)
             header = Header(next(reader))
             self.logger.debug("header: %s", header.columns)
 
-            stats = self._dispatch(tx, path, header, reader, icfg)
+            stats = self._dispatch(tx, path, header, reader)
             return stats
 
     def _dispatch(
@@ -73,11 +72,11 @@ class Importer:
         path: Path,
         header: Header,
         reader: Iterator,
-        icfg: config.Importer,
     ):
-        stats = self._process_transactions(tx, path, header, reader, icfg)
-        archive_name = f"{stats.earliest:%Y-%m-%d}⁠–{stats.latest:%Y-%m-%d}.csv"
-        self._archive(path, icfg, archive_name)
+        stats = self._process_transactions(tx, path, header, reader)
+        if stats.records:
+            archive_name = f"{stats.earliest:%Y-%m-%d}⁠–{stats.latest:%Y-%m-%d}.csv"
+            self._archive(path, archive_name)
         return stats
 
     def _csv_config(self):
@@ -89,13 +88,13 @@ class Importer:
         path: Path,
         header: Header,
         reader: Iterator,
-        icfg: config.Importer,
     ):
         balances = defaultdict(list)
         account_check = set()
         journal = data.Journal.open(self.cfg)
 
-        ccfg = icfg.csv
+        ccfg = self.icfg.csv
+        assert ccfg
         account_col = header.optional(ccfg.account or ["account"])
         amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit", "money in"])
         currency_col = header.optional(ccfg.currency or ["currency"])
@@ -118,8 +117,8 @@ class Importer:
         for row in reader:
             if account_col is not None:
                 account_name = row[account_col]
-            elif icfg.account:
-                account_name = icfg.account
+            elif self.icfg.account:
+                account_name = self.icfg.account
             else:
                 raise MissingColumn("account")
             if account_name not in account_check:
@@ -230,9 +229,9 @@ class Importer:
         )
         return utils.ImportStats.postings(postings, created)
 
-    def _archive(self, path: Path, icfg: config.Importer, name: str):
-        if icfg.archive and icfg.account:
-            archive_path = self.cfg.documents / icfg.account.replace(":", "/") / name
+    def _archive(self, path: Path, name: str):
+        if self.icfg.archive and self.icfg.account:
+            archive_path = self.cfg.documents / self.icfg.account.replace(":", "/") / name
             archive_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(path, archive_path)
             self.logger.info("Archived %s->%s", path, archive_path)
@@ -247,17 +246,15 @@ class Importer:
     ):
         return [data.AddPostingEntry(posting, account_name, txref)]
 
-    def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
+    def run(self, conn: db.Connection, force: bool):
         total_stats = utils.ImportStats()
 
-        source = Path(cfg.source).expanduser()
+        source = Path(self.icfg.source).expanduser()
         for path in source.parent.glob(source.name):
             self.logger.debug("Importing '%s'", path)
             with conn.begin() as tx:
-                stats = self.process(tx, path, cfg)
+                stats = self.process(tx, path)
             total_stats += stats
+
+        self._save_state(refreshed=True)
         return total_stats
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

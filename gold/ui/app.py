@@ -33,6 +33,7 @@ from ..utils import Position
 from . import dialog, logs
 from .accounts import AccountsScreen
 from .balance import BalanceScreen, TransactionScreen, empty_posting
+from .imports import ImportsScreen
 from .postings import JournalTable, PostingsTable
 
 
@@ -531,6 +532,7 @@ def configure_logging():
         handlers=[textual_handler, logs_screen],
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 gold_theme = Theme(
@@ -550,7 +552,8 @@ class GoldApp(App):
 
     BINDINGS = [
         ("l", "app.push_screen('logs')", "Show logs"),
-        ("r", "imports", "Run imports"),
+        ("r", "run_imports", "Run imports"),
+        ("i", "app.push_screen('imports')", "Imports"),
         ("q", "quit", "Quit"),
     ]
     CSS_PATH = "gold.css"
@@ -558,11 +561,15 @@ class GoldApp(App):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        configure_logging()
         self.cfg = config.load()
         self.conn = db.connect(self.cfg.data)
+        self.importers = importers.Manager(self.cfg)
+        self.importers.create()
         self.install_screen(BalanceScreen(self.cfg, self.conn), "balance")
         self.install_screen(AccountsScreen(self.cfg, self.conn), "accounts")
         self.install_screen(logs_screen, "logs")
+        self.install_screen(ImportsScreen(self.importers, self.conn), "imports")
 
     def on_mount(self):
         self.register_theme(gold_theme)
@@ -573,7 +580,7 @@ class GoldApp(App):
         self.run_worker(self.import_run(force=False), name="imports", exit_on_error=False)
         return super().compose()
 
-    async def action_imports(self, force=True):
+    async def action_run_imports(self, force=True):
         # This command must run in a worker so the UI remains responsive.
         self.run_worker(self.import_run(force), name="imports", exit_on_error=False)
 
@@ -582,7 +589,7 @@ class GoldApp(App):
         stats = utils.ImportStats()
         failures = 0
         completed = 0
-        awaitables = await importers.check_all(self.conn, self.cfg, force=force)
+        awaitables = await self.importers.check_all(self.conn, force=force)
         async for done in asyncio.as_completed(awaitables):
             completed += 1
             try:
@@ -607,6 +614,3 @@ class GoldApp(App):
     def on_dialog_confirm(self, event: dialog.Dialog.Confirm):
         if event.dialog.id == "quit":
             self.exit()
-
-
-configure_logging()

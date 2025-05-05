@@ -1,10 +1,8 @@
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
-from collections.abc import Iterable
 
-from gold import data
-from gold import db
-from gold import models
+from gold import data, db, models
 
 
 def sample_posting(seq: int, **kwargs) -> models.Posting:
@@ -37,7 +35,7 @@ def sample_postings(seq: int, tmp_db, **kwargs) -> Iterable[models.Posting]:
 def sample_accounts(seq: int, tmp_db) -> Iterable[models.Account]:
     with tmp_db.begin() as tx:
         for i in range(seq):
-            a = models.Account(id=None, name="Assets:Account%d" % i)
+            a = models.Account(id=None, name=f"Assets:Account{i}")
             yield tx.insert(a)
 
 

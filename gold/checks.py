@@ -96,7 +96,7 @@ HAVING SUM(p.amount) != 0
 
     print(
         "%d postings, %d transactions, %d accounts"
-        % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts"))
+        % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts")),
     )
 
 

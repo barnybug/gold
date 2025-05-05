@@ -1,15 +1,16 @@
 import codecs
+import re
+import tempfile
 from collections.abc import Iterator
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from gold import utils
 
-from gold.importers import csv
-from .. import config
-from .. import data
-from .. import db
-from .. import models
+from playwright.async_api import Playwright, TimeoutError, expect
+
+from .. import config, data, db, models, utils
+from . import csv
+from .browser import BrowserImporter
 
 
 class StripBOM(codecs.StreamReader):
@@ -20,7 +21,129 @@ class StripBOM(codecs.StreamReader):
         return s, n + m
 
 
-class Importer(csv.Importer):
+class Importer(BrowserImporter):
+    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+        self.logger.debug("Opening https://www.ii.co.uk")
+        await page.goto("https://www.ii.co.uk", wait_until="domcontentloaded")
+
+        try:
+            # Check there's no cookie popup
+            await page.get_by_text("Accept all").click(timeout=2000)
+            self.logger.debug("Accepted Cookies")
+        except TimeoutError:
+            pass
+
+        self.logger.debug("Logging in")
+        # await page.get_by_role("button", name="Log in", exact=True).click()
+        await page.get_by_role("link", name="Log in", exact=True).click()
+        # await page.get_by_role("link", name="Log in to your ii account").click()
+
+        email, password = await self.get_credentials()
+
+        self.logger.debug("Entering email")
+        await page.get_by_role("textbox", name="email").fill(email)
+        await page.get_by_role("button", name="Continue").click()
+
+        # Password may not be required on an existing session
+        password_input = page.get_by_label("Password").locator("visible=true")
+        summary = page.get_by_text("Summary").locator("visible=true")
+
+        await expect(password_input.or_(summary).first).to_be_visible()
+        if await password_input.is_visible():
+            self.logger.debug("Entering password")
+            await page.get_by_label("Password").fill(password)
+            await page.get_by_role("button", name="Log In").click()
+
+        if "mfa-sms-challenge" in page.url:
+            self.logger.info("You need to provide MFA SMS code")
+            code = input("Enter the 6-digit code: ")
+            self.logger.debug("Entering code")
+            await page.get_by_label("Enter the 6-digit code").fill(code)
+            await page.get_by_label("Remember this device for 30 days").click(force=True)
+            await page.get_by_role("button", name="Continue").click()
+
+        try:
+            # Check there's no interstitial popup
+            await page.get_by_text("Remind me later").click(timeout=1000)
+            self.logger.debug("Remind me later clicked")
+        except TimeoutError:
+            pass
+
+        stats = utils.ImportStats()
+        for i in range(3):
+            self.logger.debug("Waiting for accounts")
+            await page.wait_for_selector("div[data-id='portfolioAccountRow']", state="visible")
+            rows = await page.locator("css=div[data-id='portfolioAccountRow']").all()
+            if i >= len(rows):
+                break
+
+            row = rows[i]
+            title = await row.locator("css=a").get_attribute("title")
+            assert title
+            if m := re.search(r"account: (ISA|Trading|SIPP)", title):
+                account = m.group(1)
+                account_name = f"{self.icfg.account}:{account}"
+                self.logger.debug(f"Account: {account_name}")
+            else:
+                self.logger.debug(f"Title not understood: {title}")
+                continue
+
+            # check if cash balance has changed
+            text = (await row.text_content()) or ""
+            if m := re.search(r"Cash(£[-]?[0-9,.]+)", text):
+                cash = m.group(1)
+                self.logger.debug("Cash balance: %s", cash)
+                balances = self.state.setdefault("balances", {})
+                if cash == balances.get(account_name):
+                    self.logger.info("Skipped, no change in cash balance %s", cash)
+                    continue
+
+                balances[account_name] = cash
+            else:
+                self.logger.error("Couldn't find cash balance:", text)
+                continue
+
+            self.logger.debug(f"Selecting row {i}")
+            await row.click()
+
+            self.logger.debug("Navigating to Transaction history")
+            await page.get_by_role("button", name="Portfolio").click()
+            await page.get_by_text("Transaction history").click()
+
+            self.logger.debug("Exporting transactions")
+            await page.get_by_label("exports").click()
+            async with page.expect_download() as download_info:
+                self.logger.debug("Downloading CSV")
+                await page.get_by_text("CSV").click()
+            download = await download_info.value
+
+            tmpfile = tempfile.NamedTemporaryFile(
+                prefix=account_name.replace(":", "_") + "_", suffix=".csv", delete=False
+            )
+            dest = Path(tmpfile.name)
+            await download.save_as(dest)
+            self.logger.info(f"Download successful {dest}")
+
+            # Back to accounts
+            await page.get_by_role("button", name="Portfolio").click()
+            await page.get_by_role("link", name="Portfolio overview").click()
+
+            stats += self._process(tx, dest, account_name)
+            dest.unlink()
+
+        return stats
+
+    def _process(self, tx, filename: Path, account_name: str):
+        icfg = config.Importer(
+            module="csv",
+            source=self.icfg.source,
+            account=account_name,
+        )
+        csv_importer = CSVImporter(self.cfg, icfg)
+        return csv_importer.process(tx, filename)
+
+
+class CSVImporter(csv.Importer):
     def _csv_config(self):
         return config.CSV(
             amount="credit",
@@ -40,15 +163,14 @@ class Importer(csv.Importer):
         path: Path,
         header: csv.Header,
         reader: Iterator,
-        icfg: config.Importer,
     ):
         if "Settlement Date" in header.columns:
-            return super()._dispatch(tx, path, header, reader, icfg)
+            return super()._dispatch(tx, path, header, reader)
         elif "Price" in header.columns:
-            stats = self._process_balance(tx, path, header, reader, icfg)
+            stats = self._process_balance(tx, path, header, reader)
             timestamp = datetime.fromtimestamp(path.stat().st_ctime, UTC)
             archive_name = f"balances-{timestamp:%Y-%m-%d}.csv"
-            self._archive(path, icfg, archive_name)
+            self._archive(path, archive_name)
             return stats
         else:
             raise csv.InvalidFormat(f"Not valid ii csv import (columns: {header.columns})")
@@ -59,7 +181,6 @@ class Importer(csv.Importer):
         path: Path,
         header: csv.Header,
         reader: Iterator,
-        icfg: config.Importer,
     ):
         journal = data.Journal.open(self.cfg)
         symbol_col = header.required("Symbol")
@@ -67,7 +188,7 @@ class Importer(csv.Importer):
 
         entries = []
         timestamp = datetime.fromtimestamp(path.stat().st_ctime, UTC).replace(microsecond=0)
-        assert icfg.account
+        assert self.icfg.account
 
         for row in reader:
             currency = row[symbol_col]
@@ -81,7 +202,7 @@ class Importer(csv.Importer):
                 amount=qty,
                 currency=currency,
             )
-            entry = data.AddAssertionEntry(assertion, icfg.account)
+            entry = data.AddAssertionEntry(assertion, self.icfg.account)
             entries.append(entry)
 
         self.logger.info("%d balance assertions", len(entries))
@@ -142,7 +263,3 @@ class Importer(csv.Importer):
             entries.append(data.AddPostingEntry(posting, account_name, txref))
 
         return entries
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

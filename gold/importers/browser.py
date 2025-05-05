@@ -1,0 +1,40 @@
+from playwright.async_api import Playwright, TimeoutError, async_playwright
+
+from .. import config, data, db, models, rules, utils
+from . import Importer as BaseImporter
+from . import bitwarden, csv
+
+
+class BrowserImporter(BaseImporter):
+    async def run(self, conn: db.Connection, force: bool):
+        with conn.begin() as tx:
+            async with async_playwright() as playwright:
+                # Setup
+                browser = await playwright.chromium.launch(headless=False)
+                context = await browser.new_context(no_viewport=True)
+                page = await context.new_page()
+                await self.load_cookies(context)
+                # Run
+                result = await self._run(playwright, page, tx)
+                # Cleanup
+                await self.save_cookies(context)
+                await browser.close()
+                self._save_state(refreshed=True)
+                return result
+
+    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+        raise NotImplementedError
+
+    async def get_credentials(self):
+        session = bitwarden.authenticate()
+        email, password = await bitwarden.credentials(session, f"{self.icfg.module} {self.icfg.source}")
+        return email, password
+
+    async def load_cookies(self, context):
+        if cookies := self.state.get("cookies"):
+            self.logger.debug("Loaded %d cookies", len(cookies))
+            await context.add_cookies(cookies)
+
+    async def save_cookies(self, context):
+        self.state["cookies"] = cookies = await context.cookies()
+        self.logger.debug("Saved %d cookies", len(cookies))

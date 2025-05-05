@@ -1,6 +1,6 @@
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-import tomllib
 
 
 @dataclass
@@ -27,7 +27,9 @@ class Importer:
     module: str
     source: str
     account: str | None = None
+    accounts: dict | None = None
     archive: bool = False
+    manual: bool = False
     csv: CSV | None = None
     api_key: str | None = None
 

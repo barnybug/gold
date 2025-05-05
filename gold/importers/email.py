@@ -1,29 +1,24 @@
 import asyncio
 import datetime
 import email
+import logging
 import mailbox
 import os
-from typing import Annotated, cast
-import uuid
-from pathlib import Path
-import logging
 import re
+import uuid
 from decimal import Decimal
-from pydantic import BaseModel, AfterValidator
-
+from pathlib import Path
+from typing import Annotated, cast
 
 import dateutil.parser
 import openai
+from pydantic import AfterValidator, BaseModel
 from rich.pretty import pretty_repr
 
-from . import html
-from .. import config
-from .. import data
-from .. import db
-from .. import models
-from .. import utils
+from .. import config, data, db, models, utils
+from ..importers import Importer as BaseImporter
 from ..plugins import ml
-
+from . import html
 
 MODEL = "gpt-4o-mini"
 
@@ -283,29 +278,28 @@ class SimpleOrderParser:
         )
 
 
-class Importer:
-    def __init__(self, cfg: config.Config):
-        self.logger = logging.getLogger("email")
-        self.cfg = cfg
-
-    async def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
+class Importer(BaseImporter):
+    async def run(self, conn: db.Connection, force: bool):
         total_stats = utils.ImportStats()
 
-        path = Path(cfg.source).expanduser()
+        path = Path(self.icfg.source).expanduser()
         self.logger.debug("Importing '%s'", path)
         if path.stat().st_size == 0:
             self.logger.info("Skipped (No emails)")
-            return utils.ImportStats()
+            self._save_state(refreshed=True)
+            return None
+
         with conn.begin() as tx:
-            stats = await self.process(tx, Path(path), cfg)
+            stats = await self.process(tx, Path(path))
         total_stats = stats
         self.logger.info(str(stats))
+        self._save_state(refreshed=True)
         return total_stats
 
-    async def process(self, tx: db.Transaction, path: Path, icfg: config.Importer):
+    async def process(self, tx: db.Transaction, path: Path):
         journal = data.Journal.open(self.cfg)
         entries = []
-        model_path = self.cfg.data / "email.pickle"
+        model_path = self.cfg.data / "email-classifier.pickle"
 
         def predict_account(posting: models.Posting):
             model = Model.load_or_train(model_path, tx)  # cached
@@ -316,7 +310,7 @@ class Importer:
             self.logger.info("predicted: %s for %s", account.name, posting)
             return account.name
 
-        async for order in self.get_orders(path, icfg):
+        async for order in self.get_orders(path):
             entries.extend(to_entries(order, predict_account))
 
         entries = data.dedup_entries(tx, entries)
@@ -331,7 +325,7 @@ class Importer:
         )
         return utils.ImportStats.postings([e.posting for e in entries], created)
 
-    async def get_orders(self, path: Path, icfg: config.Importer):
+    async def get_orders(self, path: Path):
         mbox = mailbox.mbox(path)
         processed_keys = []
         # parser = SimpleOrderParser()
@@ -369,9 +363,9 @@ class Importer:
                 self.logger.exception("Failed to parse: %r (%s)", subject, ex)
 
         # archive messages
-        if processed_keys and icfg.archive and icfg.account:
+        if processed_keys and self.icfg.archive and self.icfg.account:
             name = f"{datetime.datetime.now():%Y}.mbox"
-            archive_path = self.cfg.documents / icfg.account.replace(":", "/") / name
+            archive_path = self.cfg.documents / self.icfg.account.replace(":", "/") / name
             archive_path.parent.mkdir(parents=True, exist_ok=True)
             archive = mailbox.mbox(archive_path, create=True)
             for key in processed_keys:
@@ -468,7 +462,3 @@ def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
         entries.append(data.AddPostingEntry(posting, "Assets:Gifts:Amazon", transaction))
 
     return entries
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

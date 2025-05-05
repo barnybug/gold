@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import pickle
 import tempfile
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -12,39 +11,36 @@ from gold import db, utils
 from gold.importers import csv
 
 from .. import config, data, models
+from ..importers import Importer as BaseImporter
 
 
-class Importer:
-    def __init__(self, cfg: config.Config):
-        self.cfg = cfg
-        self.logger = logging.getLogger("t212")
+class Importer(BaseImporter):
+    async def run(self, conn: db.Connection, force: bool):
+        if not force and not self.refresh_due():
+            return None
 
-    async def run(self, conn: db.Connection, cfg: config.Importer, force: bool):
-        self.logger = logging.getLogger(f"t212.{cfg.source}")
-        state_path = self.cfg.data / f"trading212.{cfg.source}.state"
-        free = await self._request_account_summary(cfg)
-        if state_path.exists():
-            state = pickle.loads(state_path.read_bytes())  # noqa
-            if state["free"] == free:
+        free = await self._request_account_summary()
+        if self.state:
+            if self.state["free"] == free:
                 self.logger.info("Skipped (No change)")
-                return
+                self._save_state(refreshed=True)
+                return None
 
-            time_from = state["time_from"]
+            time_from = self.state["time_from"]
         else:
             time_from = datetime.now(UTC) - timedelta(days=365)
 
-        filename, time_to = await self._request_export(cfg, time_from)
+        filename, time_to = await self._request_export(time_from)
         with conn.begin() as tx:
-            stats = self._process(tx, cfg, filename)
+            stats = self._process(tx, filename)
 
-        state = {"free": free, "time_from": time_to}
-        state_path.write_bytes(pickle.dumps(state))
-        self.logger.debug("Updated state: %s", state_path)
+        self.state.update({"free": free, "time_from": time_to})
+        self._save_state(refreshed=True)
         return stats
 
-    async def _request_account_summary(self, cfg: config.Importer):
-        assert cfg.api_key
-        headers = {"Authorization": cfg.api_key}
+    async def _request_account_summary(self):
+        assert self.icfg.api_key
+        headers = {"Authorization": self.icfg.api_key}
         async with httpx.AsyncClient() as client:
             # Get account summary to check for changes
             url = "https://live.trading212.com/api/v0/equity/account/cash"
@@ -54,9 +50,10 @@ class Importer:
             return
         return r.json()["free"]
 
-    async def _request_export(self, cfg: config.Importer, time_from: datetime):
-        assert cfg.api_key
-        headers = {"Authorization": cfg.api_key}
+    async def _request_export(self, time_from: datetime):
+        assert self.icfg.api_key
+        assert self.icfg.account
+        headers = {"Authorization": self.icfg.api_key}
         self.logger.info("Requesting export...")
         time_to = datetime.now(UTC)
         url = "https://live.trading212.com/api/v0/history/exports"
@@ -76,7 +73,9 @@ class Importer:
             reportId = resp.json()["reportId"]
 
             await asyncio.sleep(1)
-            tmpfile = tempfile.NamedTemporaryFile(suffix=".csv", delete=False)
+            tmpfile = tempfile.NamedTemporaryFile(
+                prefix=self.icfg.account.replace(":", "_") + "_", suffix=".csv", delete=False
+            )
             while True:
                 self.logger.debug(".")
                 resp = await client.get(url, headers=headers)
@@ -103,10 +102,10 @@ class Importer:
 
                 await asyncio.sleep(30)  # avoid hitting rate limit
 
-    def _process(self, tx, cfg: config.Importer, filename: str):
+    def _process(self, tx, filename: str):
         stats = utils.ImportStats()
-        csv_importer = CSVImporter(self.cfg)
-        stats += csv_importer.process(tx, Path(filename), cfg)
+        csv_importer = CSVImporter(self.cfg, self.icfg)
+        stats += csv_importer.process(tx, Path(filename))
         return stats
 
 
@@ -222,7 +221,3 @@ class CSVImporter(csv.Importer):
 
         entries = [data.AddPostingEntry(posting, account_name, txref) for posting in postings]
         return entries
-
-
-def create(cfg: config.Config):
-    return Importer(cfg)

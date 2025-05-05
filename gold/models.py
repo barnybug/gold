@@ -1,6 +1,6 @@
+import re
 from datetime import datetime
 from decimal import Decimal
-import re
 from typing import NamedTuple, Optional
 
 
@@ -40,6 +40,23 @@ class Posting(NamedTuple):
 
     def __str__(self) -> str:
         return f"""{self.timestamp} '{self.payee}' "{self.description}" {self.currency}{self.amount}"""
+
+
+def simple_posting(timestamp: datetime, amount: Decimal, currency: str, description: str):
+    return Posting(
+        id=None,
+        key=None,
+        account_id=None,
+        timestamp=timestamp,
+        payee=None,
+        description=description,
+        amount=amount,
+        currency=currency,
+        cost_amount=amount,
+        cost_currency=currency,
+        transaction_id=None,
+        source_id=None,
+    )
 
 
 class Source(NamedTuple):
