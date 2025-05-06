@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from playwright.async_api import Playwright, TimeoutError
+from playwright.async_api import Page, Playwright, TimeoutError
 
 from .. import config, data, db, models, rules, utils
 from . import bitwarden, csv
@@ -32,7 +32,7 @@ class Row:
 
 
 class Importer(BrowserImporter):
-    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+    async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction):
         assert self.icfg.account
         playwright.selectors.set_test_id_attribute("data-test-id")
 
@@ -45,58 +45,72 @@ class Importer(BrowserImporter):
         except TimeoutError:
             pass
 
-        self.logger.debug("Logging in")
         email, password = await self.get_credentials()
+        self.logger.debug("Logging in")
         await page.get_by_test_id("loginIdentifierField").fill(email)
         await page.get_by_test_id("loginPasswordField").fill(password)
-        await page.get_by_test_id("loginSubmitButton").click()
+        await page.get_by_role("button", name="Login").click()
         # TODO: 2FA
+        self.logger.debug("Opening dashboard")
         await page.wait_for_url("https://investengine.com/dashboard/", timeout=120_000)
-        await asyncio.sleep(1.0)  # wait for dynamic content to load
+        await asyncio.sleep(3.0)  # wait for dynamic content to load
 
-        portfolios = {}
-        # Fetch all portfolio ids whilst on this page
-        for account in ("GIA", "SIPP"):
-            # Get list of portfolios for this account
-            test_id = account.lower() + "Portfolios"
-            portfolio_buttons = await page.get_by_test_id(test_id).get_by_role("button").all()
-            while True:
-                portfolio_ids = [await a.get_attribute("data-portfolio-id") for a in portfolio_buttons]
-                if all(id is not None for id in portfolio_ids):
-                    break
-                await asyncio.sleep(1.0)
-
-            self.logger.debug(f"Account {account} Portfolio ids: {portfolio_ids}")
-            portfolios[account] = portfolio_ids
+        # Fetch all portfolio ids
+        self.logger.debug("Getting portfolio ids")
+        await page.locator("[data-portfolio-id]").first.wait_for()
+        portfolio_ids = [
+            await portfolio.get_attribute("data-portfolio-id")
+            for portfolio in await page.locator("[data-portfolio-id]").all()
+        ]
+        self.logger.debug("%d portfolios", len(portfolio_ids))
 
         entries = []
-        for account in ["GIA", "SIPP"]:
-            rows = []
+        for portfolio_id in portfolio_ids:
+            # Get portfolio name
+            url = f"https://investengine.com/dashboard/portfolio/{portfolio_id}/"
+            self.logger.debug(f"Opening {url}")
+            await page.goto(url)
+            title = await page.get_by_test_id("navigationBarCentralPart").text_content() or ""
+            if "General" in title:
+                account = "GIA"
+            elif "Pension" in title:
+                account = "SIPP"
+            elif "ISA" in title:
+                account = "ISA"
+            else:
+                raise ValueError(f"Unknown account type: {title}")
+            self.logger.debug(f"Portfolio title: {title} -> {account}")
+
+            account_name = f"{self.icfg.account}:{account}"
+
             # Get transactions for each portfolio
-            for portfolio_id in portfolios[account]:
-                url = f"https://investengine.com/dashboard/transactions/?portfolio_id={portfolio_id}"
-                self.logger.debug(f"Opening {url}")
-                await page.goto(url)
-                for i, row in enumerate(await page.get_by_test_id("transaction").all()):
-                    await row.click()  # expand
+            url = f"https://investengine.com/dashboard/transactions/?portfolio_id={portfolio_id}"
+            self.logger.debug(f"Opening {url}")
+            await page.goto(url)
 
-                    type_ = await row.get_by_test_id(f"transaction{i}transactionType").text_content()
-                    date = await row.get_by_test_id("transactionDate").text_content()
-                    date = datetime.strptime(date, "%d %b %Y %H:%M")  # 01 Jan 2025 10:00
-                    status = await row.get_by_test_id(f"transaction{i}transactionStatus").text_content()
-                    total = await row.get_by_test_id(f"transaction{i}transactionSum").text_content()
-                    total = re.sub(r"[^-.0-9]", "", total)
-                    total = Decimal(total)
-                    description = await row.get_by_test_id("transactionDescription").inner_text()
-                    parts = description.split("\n")
-                    # Referral Bonus\nCash General
-                    entry = Row(date, type_, status, total, parts[0], parts[1])
-                    self.logger.debug("Entry: %s", entry)
-                    rows.append(entry)
+            rows = []
+            await page.get_by_test_id("transaction").first.wait_for()
+            for row in await page.get_by_test_id("transaction").all():
+                await row.click()  # expand
 
-                    await row.click()  # collapse
+                type_ = await row.locator(".Transaction-Type").text_content()
+                date = await row.locator(".Transaction-State-Wrapper span.Text_muted").text_content()
+                date = datetime.strptime(date, "%d %b %Y %H:%M")  # 01 Jan 2025 10:00
+                status = await row.locator(".Transaction-State span.Text_muted").text_content()
+                total = await row.locator(".Transaction-Money").text_content()
+                total = re.sub(r"[^-.0-9]", "", total)
+                total = Decimal(total)
+                description = await row.locator(".Transaction-Description").inner_text()
+                parts = description.split("\n")
+                # Referral Bonus\nCash General
+                entry = Row(date, type_, status, total, parts[0], parts[1])
+                self.logger.debug("Entry: %s", entry)
+                rows.append(entry)
+
+                await row.click()  # collapse
 
             if not rows:
+                raise ValueError("No rows found")
                 self.logger.warning("No rows, skipping")
                 continue
 
@@ -115,7 +129,6 @@ class Importer(BrowserImporter):
                     amount=row.total,
                     currency="GBP",
                 )
-                account_name = f"{self.icfg.account}:{account}"
                 posting = rules.apply(self.cfg.rules, posting, account_name)
 
                 if row.type_ in ("SIPP top up", "SIPP rebate", "Top up", "Dividend"):
