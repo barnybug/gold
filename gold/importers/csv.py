@@ -247,10 +247,14 @@ class Importer(BaseImporter):
         return [data.AddPostingEntry(posting, account_name, txref)]
 
     def run(self, conn: db.Connection, force: bool):
-        total_stats = utils.ImportStats()
-
         source = Path(self.icfg.source).expanduser()
-        for path in source.parent.glob(source.name):
+        paths = list(source.parent.glob(source.name))
+        if not paths:
+            self.logger.info("No files found")
+            return None
+
+        total_stats = utils.ImportStats()
+        for path in paths:
             self.logger.debug("Importing '%s'", path)
             with conn.begin() as tx:
                 stats = self.process(tx, path)

@@ -374,7 +374,6 @@ class Importer(BaseImporter):
                 config_account = config_accounts.setdefault(account["account_id"], {})
                 config_account["name"] = name = account["display_name"]
                 config_account["liability"] = typ == "cards" and account["card_type"] == "CREDIT"
-                config_account.setdefault("enabled", True)
                 if name not in self.icfg.accounts:
                     self.logger.warning("Account %s not found in config (%s)", name, list(self.icfg.accounts or {}))
                     # TODO: UI prompt
