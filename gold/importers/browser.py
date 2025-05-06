@@ -1,4 +1,7 @@
-from playwright.async_api import Playwright, TimeoutError, async_playwright
+import asyncio
+from pathlib import Path
+
+from playwright.async_api import Page, Playwright, TimeoutError, async_playwright
 
 from .. import config, data, db, models, rules, utils
 from . import Importer as BaseImporter
@@ -6,23 +9,38 @@ from . import bitwarden, csv
 
 
 class BrowserImporter(BaseImporter):
-    async def run(self, conn: db.Connection, force: bool):
+    async def run(self, conn: db.Connection, force: bool, debug: bool = False):
         with conn.begin() as tx:
             async with async_playwright() as playwright:
                 # Setup
-                browser = await playwright.chromium.launch(headless=False)
+                browser = await playwright.chromium.launch(headless=not debug)
                 context = await browser.new_context(no_viewport=True)
                 page = await context.new_page()
                 await self.load_cookies(context)
                 # Run
-                result = await self._run(playwright, page, tx)
-                # Cleanup
-                await self.save_cookies(context)
-                await browser.close()
-                self._save_state(refreshed=True)
-                return result
+                try:
+                    result = await self._run(playwright, page, tx)
+                    # Cleanup
+                    await self.save_cookies(context)
+                    self._save_state(refreshed=True)
+                    return result
+                except Exception as ex:
+                    self.logger.exception("Failure running: %s", ex)
+                    if debug:
+                        # wait with browser open for debugging
+                        await asyncio.sleep(60_000)
+                    else:
+                        # grab screenshot
+                        await page.screenshot(path="screenshot.png", full_page=True)
+                        self.logger.info("Screenshot saved to screenshot.png")
+                        html = await page.content()
+                        Path("page.html").write_text(html)
+                        self.logger.info("Page html saved to page.html")
+                finally:
+                    await browser.close()
+                return None
 
-    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+    async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction):
         raise NotImplementedError
 
     async def get_credentials(self):

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+import playwright
 from rich import print
 from rich.logging import RichHandler
 from textual_serve.server import Server
@@ -79,7 +80,7 @@ class Commands:
             raise ValueError(f"Importer not found for format '{args.format}' and source '{args.source}'")
         mod = __import__(f"gold.importers.{args.format}", fromlist=["gold.importers"])
         importer = mod.Importer(self.cfg, icfg)
-        result = importer.run(conn, force=True)
+        result = importer.run(conn, force=True, debug=args.debug)
         if inspect.isawaitable(result):
             result = asyncio.run(result)
         print(str(result))
@@ -139,6 +140,7 @@ class Commands:
         import_parser.add_argument("format")
         import_parser.add_argument("source")
         import_parser.add_argument("--account")
+        import_parser.add_argument("--debug", action="store_true")
         import_parser.set_defaults(func=self.import_)
 
         journal_parser = subparsers.add_parser("journal")
@@ -218,11 +220,13 @@ def backup_and_replace(old: Path, new: Path):
 
 def configure_logging(args):
     level = getattr(logging, args.log_level)
+    venv = Path.cwd() / ".venv"
+    handler = RichHandler(rich_tracebacks=True, tracebacks_suppress=[str(venv)])
     logging.basicConfig(
         level=level,
         datefmt="[%X]",
         format="%(message)s",
-        handlers=[RichHandler()],
+        handlers=[handler],
     )
     logging.root.setLevel(level)
 
