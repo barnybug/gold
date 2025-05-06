@@ -28,8 +28,6 @@
         shellHook = ''
           unset PYTHONPATH
           export PATH=$PWD/.venv/bin:$PATH
-          PYTHON=$(which python)
-          jq -n --arg python $PYTHON '{"venv": $python, "venvPath": $python}' > pyrightconfig.json
         '';
       };
     };
