@@ -5,7 +5,9 @@ import logging
 import pickle
 from pathlib import Path
 
-from gold import config, db, utils
+from textual.reactive import reactive
+
+from .. import config, db, utils
 
 
 class Manager:
@@ -41,7 +43,10 @@ class Manager:
 
 
 class Importer:
+    last_status = reactive(str)
+
     def __init__(self, cfg: config.Config, icfg: config.Importer):
+        super().__init__()
         self.cfg = cfg
         self.icfg = icfg
 
@@ -89,3 +94,7 @@ class Importer:
     @property
     def last_refresh(self):
         return self.state.get("last_refresh")
+
+    def status(self, message: str):
+        self.logger.info(message)
+        # self.last_status = message

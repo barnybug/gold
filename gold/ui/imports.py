@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 
 from rich.text import Text
@@ -28,18 +29,41 @@ class ImportsTable(DataTable):
         super().__init__(**kwargs)
         self.cursor_type = "row"
         self.zebra_stripes = True
+        self.last_status = {}
 
     def watch_imports(self, imports: list):
         self.clear(True)
         self.add_column("Account")
         self.add_column("Type")
         self.add_column("Last Refresh")
+        self.add_column("Status", key="Status", width=40)
         for i in imports:
             self.add_row(
                 Text(i.account),
                 Text(i.icfg.module),
                 Text(format_timestamp(i.last_refresh)),
+                Text(self.last_status.get(i.id, "")),
+                key=i.id,
             )
+
+    def update_status(self, importer: importers.Importer, msg: str) -> None:
+        self.last_status[importer.id] = msg
+        self.update_cell(
+            row_key=importer.id,
+            column_key="Status",
+            value=msg,
+        )
+
+
+class CustomImporterHandler(logging.Handler):
+    def __init__(self, importer, table):
+        super().__init__()
+        self.importer = importer
+        self.table = table
+
+    def emit(self, record):
+        msg = self.format(record)
+        self.table.update_status(self.importer, msg)
 
 
 class ImportsScreen(Screen):
@@ -63,6 +87,8 @@ class ImportsScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one(ImportsTable).imports = self.manager.importers
+        for importer in self.manager.importers:
+            importer.logger.addHandler(CustomImporterHandler(importer, self.query_one(ImportsTable)))
 
     async def action_run_import(self):
         table = self.query_one(ImportsTable)
