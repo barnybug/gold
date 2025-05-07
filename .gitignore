@@ -3,3 +3,5 @@ data/
 data.backup/
 .direnv
 .envrc
+page.html
+screenshot.png

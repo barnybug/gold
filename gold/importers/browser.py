@@ -13,7 +13,7 @@ class BrowserImporter(BaseImporter):
         with conn.begin() as tx:
             async with async_playwright() as playwright:
                 # Setup
-                browser = await playwright.chromium.launch(headless=not debug)
+                browser = await playwright.chromium.launch(headless=False)
                 context = await browser.new_context(no_viewport=True)
                 page = await context.new_page()
                 await self.load_cookies(context)
@@ -23,6 +23,7 @@ class BrowserImporter(BaseImporter):
                     # Cleanup
                     await self.save_cookies(context)
                     self._save_state(refreshed=True)
+                    self.logger.info("Success: %s", result)
                     return result
                 except Exception as ex:
                     self.logger.exception("Failure running: %s", ex)
