@@ -18,7 +18,8 @@ from .browser import BrowserImporter
 class Importer(BrowserImporter):
     async def _run(self, playwright: Playwright, page, tx: db.Transaction):
         assert self.icfg.accounts
-        await page.goto("https://www.fidelity.co.uk")
+        self.logger.debug("Opening https://www.fidelity.co.uk")
+        await page.goto("https://www.fidelity.co.uk", wait_until="domcontentloaded")
 
         try:
             # Check there's no cookie popup
@@ -43,9 +44,11 @@ class Importer(BrowserImporter):
 
             self.logger.debug("Entering password")
             await page.get_by_label("Password input").fill(password)
+            self.logger.debug("Log in")
             await page.get_by_role("button", name="Log in").click()
 
             # Wait for security code
+            self.logger.debug("Waiting for accounts")
             await page.wait_for_url("https://www.fidelity.co.uk/secure/dashboard/#/inv/summary", timeout=120_000)
         else:
             self.logger.debug("Already logged in")
@@ -69,7 +72,7 @@ class Importer(BrowserImporter):
         for row in rows:
             # get span with class "account-id"
             account_id = await row.locator("css=span[class='account-id']").text_content()
-            balance = await row.locator("css=span[class='account-bal']").text_content()
+            balance = await row.locator("css=span[class='account-bal']").text_content() or ""
             account_name = self.icfg.accounts[account_id]
 
             self.logger.debug(f"Account {account_name} ({account_id}) balance {balance}")

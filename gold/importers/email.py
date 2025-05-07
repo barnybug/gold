@@ -279,7 +279,7 @@ class SimpleOrderParser:
 
 
 class Importer(BaseImporter):
-    async def run(self, conn: db.Connection, force: bool):
+    async def run(self, conn: db.Connection, force: bool, debug: bool = False):
         total_stats = utils.ImportStats()
 
         path = Path(self.icfg.source).expanduser()

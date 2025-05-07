@@ -23,8 +23,8 @@ class StripBOM(codecs.StreamReader):
 
 class Importer(BrowserImporter):
     async def _run(self, playwright: Playwright, page, tx: db.Transaction):
-        self.logger.debug("Opening https://www.ii.co.uk")
-        await page.goto("https://www.ii.co.uk", wait_until="domcontentloaded")
+        self.logger.debug("Opening https://www.ii.co.uk/login")
+        await page.goto("https://www.ii.co.uk/login", wait_until="domcontentloaded")
 
         try:
             # Check there's no cookie popup
@@ -35,7 +35,7 @@ class Importer(BrowserImporter):
 
         self.logger.debug("Logging in")
         # await page.get_by_role("button", name="Log in", exact=True).click()
-        await page.get_by_role("link", name="Log in", exact=True).click()
+        # await page.get_by_role("link", name="Log in", exact=True).click()
         # await page.get_by_role("link", name="Log in to your ii account").click()
 
         email, password = await self.get_credentials()

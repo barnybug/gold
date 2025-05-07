@@ -155,14 +155,18 @@ class Importer(BaseImporter):
     def __init__(self, cfg: config.Config, icfg: config.Importer):
         super().__init__(cfg, icfg)
         assert self.cfg.truelayer
+        if self.icfg.accounts is None:
+            self.icfg.accounts = {}
         self.oauth_manager = _OAuthManager(self.icfg.source, self.cfg.truelayer, self.logger, self.state)
 
-    async def run(self, conn: db.Connection, force: bool):
+    async def run(self, conn: db.Connection, force: bool, debug: bool = False):
         if not force and not self.refresh_due():
             return utils.ImportStats()
 
         with conn.begin() as tx:
-            return await self._run(tx, force)
+            result = await self._run(tx, force)
+            self.logger.info("Success: %s", result)
+            return result
 
     async def _run(self, tx: db.Transaction, force: bool):
         await self.oauth_manager.get_access_token()
@@ -194,11 +198,17 @@ class Importer(BaseImporter):
         return utils.ImportStats.postings(postings, created)
 
     async def process_account(self, tx, account_id, cfg, typ, entries):
-        assert self.icfg.accounts
-        if cfg["liability"] and (name := cfg["name"] + " Liability") and (value := self.icfg.accounts.get(name)):
-            account_name = value
+        if not self.icfg.accounts:
+            self.logger.warning("No accounts configured yet")
+            return None
+        if cfg["liability"] and (name := cfg["name"] + " Liability") and (account_name := self.icfg.accounts.get(name)):
+            pass
+        elif account_name := self.icfg.accounts.get(cfg["name"]):
+            pass
         else:
-            account_name = self.icfg.accounts[cfg["name"]]
+            self.logger.warning("Account %s not configured", cfg["name"])
+            return None
+
         account = tx.query(models.Account).lookup(name=account_name)
 
         self.logger.debug(f"Fetching {account_name} ({account_id})")

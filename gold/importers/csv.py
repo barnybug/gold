@@ -246,7 +246,7 @@ class Importer(BaseImporter):
     ):
         return [data.AddPostingEntry(posting, account_name, txref)]
 
-    def run(self, conn: db.Connection, force: bool):
+    def run(self, conn: db.Connection, force: bool, debug: bool = False):
         source = Path(self.icfg.source).expanduser()
         paths = list(source.parent.glob(source.name))
         if not paths:
