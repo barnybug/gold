@@ -19,7 +19,7 @@ class BrowserImporter(BaseImporter):
                 await self.load_cookies(context)
                 # Run
                 try:
-                    result = await self._run(playwright, page, tx)
+                    result = await self._run(playwright, page, tx, force)
                     # Cleanup
                     await self.save_cookies(context)
                     self._save_state(refreshed=True)
@@ -41,7 +41,7 @@ class BrowserImporter(BaseImporter):
                     await browser.close()
                 return None
 
-    async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction):
+    async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction, force: bool):
         raise NotImplementedError
 
     async def get_credentials(self):

@@ -32,7 +32,7 @@ class Row:
 
 
 class Importer(BrowserImporter):
-    async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction):
+    async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction, force: bool):
         assert self.icfg.account
         playwright.selectors.set_test_id_attribute("data-test-id")
 
