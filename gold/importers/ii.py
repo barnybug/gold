@@ -22,7 +22,7 @@ class StripBOM(codecs.StreamReader):
 
 
 class Importer(BrowserImporter):
-    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+    async def _run(self, playwright: Playwright, page, tx: db.Transaction, force: bool):
         self.logger.debug("Opening https://www.ii.co.uk/login")
         await page.goto("https://www.ii.co.uk/login", wait_until="domcontentloaded")
 

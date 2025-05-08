@@ -229,6 +229,8 @@ def configure_logging(args):
         handlers=[handler],
     )
     logging.root.setLevel(level)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def main():

@@ -16,7 +16,7 @@ from .browser import BrowserImporter
 
 
 class Importer(BrowserImporter):
-    async def _run(self, playwright: Playwright, page, tx: db.Transaction):
+    async def _run(self, playwright: Playwright, page, tx: db.Transaction, force: bool):
         assert self.icfg.accounts
         self.logger.debug("Opening https://www.fidelity.co.uk")
         await page.goto("https://www.fidelity.co.uk", wait_until="domcontentloaded")
@@ -80,7 +80,7 @@ class Importer(BrowserImporter):
 
             # check if cash balance has changed
             balances = self.state.setdefault("balances", {})
-            if balance == balances.get(account_name):
+            if not force and balance == balances.get(account_name):
                 self.logger.info(f"{account_name}: Skipped, no change in balance")
                 continue
 
