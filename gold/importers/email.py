@@ -334,7 +334,7 @@ class Importer(BaseImporter):
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
                 subject = email.header.decode_header(subject)[0][0].decode("utf-8")
-            self.logger.debug("Processing email: %s", subject)
+            self.logger.info("Processing email: %s", subject)
 
             text_by_type = {}
             for part in message.walk():

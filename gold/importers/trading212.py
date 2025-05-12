@@ -19,7 +19,7 @@ class Importer(BaseImporter):
         if not force and not self.refresh_due():
             return None
 
-        self.logger.debug("Requesting account summary")
+        self.logger.info("Requesting account summary")
         free = await self._request_account_summary()
         if self.state:
             if self.state["free"] == free and not force:
@@ -37,6 +37,7 @@ class Importer(BaseImporter):
 
         self.state.update({"free": free, "time_from": time_to})
         self._save_state(refreshed=True)
+        self.logger.info("Success: %s", stats)
         return stats
 
     async def _request_account_summary(self):
@@ -89,12 +90,15 @@ class Importer(BaseImporter):
                 entry = next(record for record in resp.json() if record["reportId"] == reportId)
                 if entry["status"] == "Finished":
                     link = entry["downloadLink"]
-                    self.logger.debug("Downloading %s", link)
+                    self.logger.debug("Download link: %s", link)
+                    self.logger.info("Downloading export")
                     resp = await client.get(link)
                     resp.raise_for_status()
-                    n = tmpfile.write(resp.read())
-                    self.logger.debug("Wrote: %s (%d bytes)", tmpfile.name, n)
+                    n_bytes = tmpfile.write(resp.read())
+                    self.logger.debug("Wrote: %s (%d bytes)", tmpfile.name, n_bytes)
                     tmpfile.close()
+                    if n_bytes == 0:
+                        self.logger.warning("Empty download file")
                     return tmpfile.name, time_to
 
                 elif entry["status"] in ("Cancelled", "Failed"):

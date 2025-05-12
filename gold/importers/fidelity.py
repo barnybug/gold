@@ -18,13 +18,13 @@ from .browser import BrowserImporter
 class Importer(BrowserImporter):
     async def _run(self, playwright: Playwright, page, tx: db.Transaction, force: bool):
         assert self.icfg.accounts
-        self.logger.debug("Opening https://www.fidelity.co.uk")
+        self.logger.info("Opening https://www.fidelity.co.uk")
         await page.goto("https://www.fidelity.co.uk", wait_until="domcontentloaded")
 
         try:
             # Check there's no cookie popup
             await page.get_by_label("Accept all").click(timeout=1000)
-            self.logger.debug("Accepted Cookies")
+            self.logger.info("Accepted Cookies")
         except TimeoutError:
             pass
 
@@ -33,35 +33,35 @@ class Importer(BrowserImporter):
 
         await expect(log_in.or_(back_to_accounts).first).to_be_visible()
         if await log_in.is_visible():
-            self.logger.debug("Logging in")
+            self.logger.info("Logging in")
             await log_in.click()
 
             email, password = await self.get_credentials()
 
-            self.logger.debug("Entering username")
+            self.logger.info("Entering username")
             await page.get_by_label("Username input").fill(email)
             await page.get_by_label("Next").click()
 
-            self.logger.debug("Entering password")
+            self.logger.info("Entering password")
             await page.get_by_label("Password input").fill(password)
-            self.logger.debug("Log in")
+            self.logger.info("Log in")
             await page.get_by_role("button", name="Log in").click()
 
             # Wait for security code
-            self.logger.debug("Waiting for accounts")
+            self.logger.info("Waiting for accounts")
             await page.wait_for_url("https://www.fidelity.co.uk/secure/dashboard/#/inv/summary", timeout=120_000)
         else:
-            self.logger.debug("Already logged in")
+            self.logger.info("Already logged in")
             await back_to_accounts.click()
 
         try:
             # Check there's no interstitial popup
             await page.get_by_label("Close", exact=True).click(timeout=2000)
-            self.logger.debug("Closed popup")
+            self.logger.info("Closed popup")
         except TimeoutError:
             pass
 
-        self.logger.debug("Navigating to transaction history")
+        self.logger.info("Navigating to transaction history")
         await page.get_by_role("link", name="Transaction history").click()
         # Accounts drop-down
         await page.locator("css=#ledger-drawer-section").click()
@@ -91,7 +91,7 @@ class Importer(BrowserImporter):
 
             await page.get_by_label("Please select the timeframe").select_option("Last 90 days")
 
-            self.logger.debug("Downloading CSV")
+            self.logger.info("Downloading CSV")
             await page.get_by_role(
                 "button", name="Available formats to download the transaction history report."
             ).click()

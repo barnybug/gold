@@ -250,12 +250,12 @@ class Importer(BaseImporter):
         source = Path(self.icfg.source).expanduser()
         paths = list(source.parent.glob(source.name))
         if not paths:
-            self.logger.info("No files found")
+            self.logger.info("Skipped (No files found)")
             return None
 
         total_stats = utils.ImportStats()
         for path in paths:
-            self.logger.debug("Importing '%s'", path)
+            self.logger.info("Importing '%s'", path)
             with conn.begin() as tx:
                 stats = self.process(tx, path)
             total_stats += stats
