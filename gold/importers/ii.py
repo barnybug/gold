@@ -23,24 +23,24 @@ class StripBOM(codecs.StreamReader):
 
 class Importer(BrowserImporter):
     async def _run(self, playwright: Playwright, page, tx: db.Transaction, force: bool):
-        self.logger.debug("Opening https://www.ii.co.uk/login")
+        self.logger.info("Opening https://www.ii.co.uk/login")
         await page.goto("https://www.ii.co.uk/login", wait_until="domcontentloaded")
 
         try:
             # Check there's no cookie popup
             await page.get_by_text("Accept all").click(timeout=2000)
-            self.logger.debug("Accepted Cookies")
+            self.logger.info("Accepted Cookies")
         except TimeoutError:
             pass
 
-        self.logger.debug("Logging in")
+        self.logger.info("Logging in")
         # await page.get_by_role("button", name="Log in", exact=True).click()
         # await page.get_by_role("link", name="Log in", exact=True).click()
         # await page.get_by_role("link", name="Log in to your ii account").click()
 
         email, password = await self.get_credentials()
 
-        self.logger.debug("Entering email")
+        self.logger.info("Entering email")
         await page.get_by_role("textbox", name="email").fill(email)
         await page.get_by_role("button", name="Continue").click()
 
@@ -50,7 +50,7 @@ class Importer(BrowserImporter):
 
         await expect(password_input.or_(summary).first).to_be_visible()
         if await password_input.is_visible():
-            self.logger.debug("Entering password")
+            self.logger.info("Entering password")
             await page.get_by_label("Password").fill(password)
             await page.get_by_role("button", name="Log In").click()
 
@@ -65,13 +65,13 @@ class Importer(BrowserImporter):
         try:
             # Check there's no interstitial popup
             await page.get_by_text("Remind me later").click(timeout=1000)
-            self.logger.debug("Remind me later clicked")
+            self.logger.info("Remind me later clicked")
         except TimeoutError:
             pass
 
         stats = utils.ImportStats()
         for i in range(3):
-            self.logger.debug("Waiting for accounts")
+            self.logger.info("Waiting for accounts")
             await page.wait_for_selector("div[data-id='portfolioAccountRow']", state="visible")
             rows = await page.locator("css=div[data-id='portfolioAccountRow']").all()
             if i >= len(rows):
@@ -106,14 +106,14 @@ class Importer(BrowserImporter):
             self.logger.debug(f"Selecting row {i}")
             await row.click()
 
-            self.logger.debug("Navigating to Transaction history")
+            self.logger.info("Navigating to Transaction history")
             await page.get_by_role("button", name="Portfolio").click()
             await page.get_by_text("Transaction history").click()
 
-            self.logger.debug("Exporting transactions")
+            self.logger.info("Exporting transactions")
             await page.get_by_label("exports").click()
             async with page.expect_download() as download_info:
-                self.logger.debug("Downloading CSV")
+                self.logger.info("Downloading CSV")
                 await page.get_by_text("CSV").click()
             download = await download_info.value
 

@@ -36,7 +36,7 @@ class Importer(BrowserImporter):
         assert self.icfg.account
         playwright.selectors.set_test_id_attribute("data-test-id")
 
-        self.logger.debug("Opening https://investengine.com/login/")
+        self.logger.info("Opening https://investengine.com/login/")
         await page.goto("https://investengine.com/login/")
 
         try:
@@ -46,17 +46,17 @@ class Importer(BrowserImporter):
             pass
 
         email, password = await self.get_credentials()
-        self.logger.debug("Logging in")
+        self.logger.info("Logging in")
         await page.get_by_test_id("loginIdentifierField").fill(email)
         await page.get_by_test_id("loginPasswordField").fill(password)
         await page.get_by_role("button", name="Login").click()
         # TODO: 2FA
-        self.logger.debug("Opening dashboard")
+        self.logger.info("Opening dashboard")
         await page.wait_for_url("https://investengine.com/dashboard/", timeout=120_000)
         await asyncio.sleep(3.0)  # wait for dynamic content to load
 
         # Fetch all portfolio ids
-        self.logger.debug("Getting portfolio ids")
+        self.logger.info("Getting portfolio ids")
         await page.locator("[data-portfolio-id]").first.wait_for()
         portfolio_ids = [
             await portfolio.get_attribute("data-portfolio-id")
@@ -68,7 +68,7 @@ class Importer(BrowserImporter):
         for portfolio_id in portfolio_ids:
             # Get portfolio name
             url = f"https://investengine.com/dashboard/portfolio/{portfolio_id}/"
-            self.logger.debug(f"Opening {url}")
+            self.logger.info(f"Opening {url}")
             await page.goto(url)
             title = await page.get_by_test_id("navigationBarCentralPart").text_content() or ""
             if "General" in title:
@@ -85,7 +85,7 @@ class Importer(BrowserImporter):
 
             # Get transactions for each portfolio
             url = f"https://investengine.com/dashboard/transactions/?portfolio_id={portfolio_id}"
-            self.logger.debug(f"Opening {url}")
+            self.logger.info(f"Opening {url}")
             await page.goto(url)
 
             rows = []

@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -37,11 +37,15 @@ class ImportsTable(DataTable):
         self.add_column("Type")
         self.add_column("Last Refresh")
         self.add_column("Status", key="Status", width=40)
+
+        def _timestamp(d):
+            return d.replace(tzinfo=UTC).astimezone(None).strftime("%Y-%m-%d %H:%M")
+
         for i in imports:
             self.add_row(
                 Text(i.account),
                 Text(i.icfg.module),
-                Text(format_timestamp(i.last_refresh)),
+                Text(_timestamp(i.last_refresh)),
                 Text(self.last_status.get(i.id, "")),
                 key=i.id,
             )
@@ -88,7 +92,9 @@ class ImportsScreen(Screen):
     def on_mount(self) -> None:
         self.query_one(ImportsTable).imports = self.manager.importers
         for importer in self.manager.importers:
-            importer.logger.addHandler(CustomImporterHandler(importer, self.query_one(ImportsTable)))
+            handler = CustomImporterHandler(importer, self.query_one(ImportsTable))
+            handler.setLevel(logging.INFO)
+            importer.logger.addHandler(handler)
 
     async def action_run_import(self):
         table = self.query_one(ImportsTable)

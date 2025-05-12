@@ -211,7 +211,7 @@ class Importer(BaseImporter):
 
         account = tx.query(models.Account).lookup(name=account_name)
 
-        self.logger.debug(f"Fetching {account_name} ({account_id})")
+        self.logger.info(f"Fetching {account_name} ({account_id})")
         pending = await self._fetch_transactions(account_id, cfg, typ, True)
         confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
 
