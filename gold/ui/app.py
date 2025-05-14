@@ -276,15 +276,15 @@ class SearchInput(Input):
 
 class MainScreen(Screen):
     BINDINGS = [
-        ("a", "add_transaction", "Add transaction"),
-        ("b", "app.push_screen('balance')", "Balance screen"),
-        ("c", "copy_transaction", "Copy transaction"),
-        ("d", "delete_transaction", "Delete transaction"),
-        ("e", "edit_transaction", "Edit transaction"),
-        ("m", "app.push_screen('accounts')", "Accounts screen"),
+        ("a", "add_transaction", "Add"),
+        ("b", "app.push_screen('balance')", "Balance"),
+        ("c", "copy_transaction", "Copy"),
+        ("d", "delete_transaction", "Delete"),
+        ("e", "edit_transaction", "Edit"),
+        ("m", "app.push_screen('accounts')", "Accounts"),
         ("/", "search", "Search"),
         ("ctrl+d", "date_filter", "Date filter"),
-        ("x", "toggle_closed", "Toggle closed accounts"),
+        ("x", "toggle_closed", "Toggle closed"),
         ("escape", "escape", "Clear filters"),
     ]
     AUTO_FOCUS = "#postings"

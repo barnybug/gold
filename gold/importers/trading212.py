@@ -23,7 +23,7 @@ class Importer(BaseImporter):
         free = await self._request_account_summary()
         if self.state:
             if self.state["free"] == free and not force:
-                self.logger.info("Skipped (No change in balance)")
+                self.logger.info("Skipped: no change in balance")
                 self._save_state(refreshed=True)
                 return None
 

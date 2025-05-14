@@ -87,7 +87,7 @@ class Importer:
         if last_refresh := self.state.get("last_refresh"):
             age = datetime.datetime.now() - last_refresh
             if age < datetime.timedelta(hours=8):
-                self.logger.info("Skipped (Last refresh: %s)", last_refresh)
+                self.logger.info("Skipped: last refresh %s", last_refresh)
                 return False
         return True
 

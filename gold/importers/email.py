@@ -285,7 +285,7 @@ class Importer(BaseImporter):
         path = Path(self.icfg.source).expanduser()
         self.logger.debug("Importing '%s'", path)
         if path.stat().st_size == 0:
-            self.logger.info("Skipped (No emails)")
+            self.logger.info("Skipped: no emails")
             self._save_state(refreshed=True)
             return None
 
