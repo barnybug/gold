@@ -250,7 +250,7 @@ class Importer(BaseImporter):
         source = Path(self.icfg.source).expanduser()
         paths = list(source.parent.glob(source.name))
         if not paths:
-            self.logger.info("Skipped (No files found)")
+            self.logger.info("Skipped: no files found")
             return None
 
         total_stats = utils.ImportStats()
