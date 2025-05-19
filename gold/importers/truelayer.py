@@ -197,21 +197,25 @@ class Importer(BaseImporter):
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         return utils.ImportStats.postings(postings, created)
 
-    async def process_account(self, tx, account_id, cfg, typ, entries):
+    def _match_account_name(self, cfg: dict):
         if not self.icfg.accounts:
             self.logger.warning("No accounts configured yet")
             return None
-        if cfg["liability"] and (name := cfg["name"] + " Liability") and (account_name := self.icfg.accounts.get(name)):
-            pass
-        elif account_name := self.icfg.accounts.get(cfg["name"]):
-            pass
-        else:
-            self.logger.warning("Account %s not configured", cfg["name"])
-            return None
+        if cfg["liability"] and (account_name := self.icfg.accounts.get("Liability")):
+            return account_name
+        for key, value in self.icfg.accounts.items():
+            if key in cfg["name"]:
+                return value
+        self.logger.warning("Account %s not configured", cfg["name"])
+        return None
 
+    async def process_account(self, tx, account_id, cfg, typ, entries):
+        account_name = self._match_account_name(cfg)
+        if not account_name:
+            return None
         account = tx.query(models.Account).lookup(name=account_name)
 
-        self.logger.info(f"Fetching {account_name} ({account_id})")
+        self.logger.info(f"Fetching {account_name}...")
         pending = await self._fetch_transactions(account_id, cfg, typ, True)
         confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
 
@@ -259,7 +263,7 @@ class Importer(BaseImporter):
 
         if utils.assertion_due(tx, account_name, utils.utcnow()):
             # add assertions periodically
-            balance = await self._fetch_balance(account_id, cfg, typ)
+            balance = await self._fetch_balance(account_id, cfg, typ, account_name)
             assertion = models.Assertion(
                 id=None,
                 timestamp=balance.update_timestamp,
@@ -384,9 +388,8 @@ class Importer(BaseImporter):
                 config_account = config_accounts.setdefault(account["account_id"], {})
                 config_account["name"] = name = account["display_name"]
                 config_account["liability"] = typ == "cards" and account["card_type"] == "CREDIT"
-                if name not in self.icfg.accounts:
-                    self.logger.warning("Account %s not found in config (%s)", name, list(self.icfg.accounts or {}))
-                    # TODO: UI prompt
+                self._match_account_name(config_account)
+                # TODO: UI prompt
                 config_account.setdefault("from", int(time.time()) - self.CUTOFF)
 
         self._save_state()
@@ -429,9 +432,9 @@ class Importer(BaseImporter):
             self.logger.debug("Filtered %d transactions", count - len(transactions))
         return transactions
 
-    async def _fetch_balance(self, account_id: str, account: dict[str, Any], typ: str) -> Balance:
+    async def _fetch_balance(self, account_id: str, account: dict[str, Any], typ: str, account_name: str) -> Balance:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
-        self.logger.info(f"Fetching balance for {account['account']} ({account_id}).")
+        self.logger.info("Fetching balance for %s", account_name)
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
             r = await client.get(
                 url,
