@@ -52,15 +52,16 @@ class Importer(BrowserImporter):
         if await password_input.is_visible():
             self.logger.info("Entering password")
             await page.get_by_label("Password").fill(password)
+            self.logger.info("Log In")
             await page.get_by_role("button", name="Log In").click()
 
         if "mfa-sms-challenge" in page.url:
             self.logger.info("You need to provide MFA SMS code")
-            code = input("Enter the 6-digit code: ")
-            self.logger.debug("Entering code")
-            await page.get_by_label("Enter the 6-digit code").fill(code)
             await page.get_by_label("Remember this device for 30 days").click(force=True)
-            await page.get_by_role("button", name="Continue").click()
+            # code = input("Enter the 6-digit code: ")
+            # self.logger.debug("Entering code")
+            # await page.get_by_label("Enter the 6-digit code").fill(code)
+            # await page.get_by_role("button", name="Continue").click()
 
         try:
             # Check there's no interstitial popup
