@@ -15,13 +15,15 @@ from ..importers import Importer as BaseImporter
 
 
 class Importer(BaseImporter):
-    async def run(self, conn: db.Connection, force: bool):
+    async def run(self, conn: db.Connection, force: bool, debug: bool = False):
         if not force and not self.refresh_due():
             return None
 
         self.logger.info("Requesting account summary")
         free = await self._request_account_summary()
-        if self.state:
+        if force:
+            time_from = datetime.now(UTC) - timedelta(days=7)  # catch delayed card transactions
+        elif self.state:
             if self.state["free"] == free and not force:
                 self.logger.info("Skipped: no change in balance")
                 self._save_state(refreshed=True)
@@ -56,7 +58,7 @@ class Importer(BaseImporter):
         assert self.icfg.api_key
         assert self.icfg.account
         headers = {"Authorization": self.icfg.api_key}
-        self.logger.info("Requesting export...")
+        self.logger.info(f"Requesting export from {time_from:%Y-%m-%d}...")
         time_to = datetime.now(UTC)
         url = "https://live.trading212.com/api/v0/history/exports"
         payload = {
