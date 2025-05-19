@@ -28,14 +28,14 @@ class Manager:
     async def check_all(self, conn: db.Connection, force: bool):
         awaitables = []
 
-        async def call_importer(importer):
+        async def call_importer(importer: Importer):
             try:
                 result = importer.run(conn, force=force)
                 if inspect.isawaitable(result):
                     return await result
                 return result
-            except Exception:
-                logging.exception("%s import failed", importer)
+            except Exception as ex:
+                importer.logger.exception("Import failed: %s", ex)
             return None
 
         awaitables = [call_importer(importer) for importer in self.importers if not importer.icfg.manual]
@@ -98,3 +98,6 @@ class Importer:
     def status(self, message: str):
         self.logger.info(message)
         # self.last_status = message
+
+    async def run(self, conn: db.Connection, force: bool, debug: bool = False):
+        raise NotImplementedError()
