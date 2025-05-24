@@ -27,7 +27,8 @@
         UV_PYTHON_DOWNLOADS = "never";
         shellHook = ''
           unset PYTHONPATH
-          export PATH=$PWD/.venv/bin:$PATH
+          # Place after the above nix packages paths
+          export PATH=$PATH:$PWD/.venv/bin
         '';
       };
     };
