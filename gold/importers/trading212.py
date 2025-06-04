@@ -34,8 +34,11 @@ class Importer(BaseImporter):
             time_from = datetime.now(UTC) - timedelta(days=365)
 
         filename, time_to = await self._request_export(time_from)
-        with conn.begin() as tx:
-            stats = self._process(tx, filename)
+        if filename:
+            with conn.begin() as tx:
+                stats = self._process(tx, filename)
+        else:
+            stats = utils.ImportStats()
 
         self.state.update({"free": free, "time_from": time_to})
         self._save_state(refreshed=True)
@@ -101,6 +104,7 @@ class Importer(BaseImporter):
                     tmpfile.close()
                     if n_bytes == 0:
                         self.logger.warning("Empty download file")
+                        return None, None
                     return tmpfile.name, time_to
 
                 elif entry["status"] in ("Cancelled", "Failed"):
