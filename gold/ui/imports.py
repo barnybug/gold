@@ -59,15 +59,22 @@ class ImportsTable(DataTable):
         )
 
 
-class CustomImporterHandler(logging.Handler):
-    def __init__(self, importer, table):
+class ImporterLogHandler(logging.Handler):
+    def __init__(self, importer):
         super().__init__()
         self.importer = importer
+        self.table = None
+        self.msg = None
+
+    def on_mount(self, table):
         self.table = table
+        if self.msg:
+            self.table.update_status(self.importer, self.msg)
 
     def emit(self, record):
-        msg = self.format(record)
-        self.table.update_status(self.importer, msg)
+        self.msg = self.format(record)
+        if self.table:
+            self.table.update_status(self.importer, self.msg)
 
 
 class ImportsScreen(Screen):
@@ -83,18 +90,25 @@ class ImportsScreen(Screen):
         self.manager = manager
         self.conn = conn
 
+        # table isn't mounted until first viewed, but we want to capture logging prior to this.
+        def create_handler(importer):
+            handler = ImporterLogHandler(importer)
+            handler.setLevel(logging.INFO)
+            importer.logger.addHandler(handler)
+            return handler
+
+        self.handlers = [create_handler(importer) for importer in self.manager.importers]
+
     def compose(self) -> ComposeResult:
         yield Header()
-        table = ImportsTable()
-        yield table
+        yield ImportsTable()
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one(ImportsTable).imports = self.manager.importers
-        for importer in self.manager.importers:
-            handler = CustomImporterHandler(importer, self.query_one(ImportsTable))
-            handler.setLevel(logging.INFO)
-            importer.logger.addHandler(handler)
+        table = self.query_one(ImportsTable)
+        table.imports = self.manager.importers
+        for h in self.handlers:
+            h.on_mount(table)
 
     async def action_run_import(self):
         table = self.query_one(ImportsTable)
