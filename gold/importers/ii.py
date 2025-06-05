@@ -73,7 +73,7 @@ class Importer(BrowserImporter):
         stats = utils.ImportStats()
         for i in range(3):
             self.logger.info("Waiting for accounts")
-            await page.wait_for_selector("div[data-id='portfolioAccountRow']", state="visible")
+            await page.wait_for_selector("div[data-id='portfolioAccountRow']", state="visible", timeout=120_000)
             rows = await page.locator("css=div[data-id='portfolioAccountRow']").all()
             if i >= len(rows):
                 break
