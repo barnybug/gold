@@ -94,8 +94,8 @@ class OpenAIOrderParser:
         self.api_key = os.environ["OPENAI_API_KEY"]
 
     async def call(self, prompt: str):
-        for i in range(10):
-            client = openai.AsyncOpenAI()
+        client = openai.AsyncOpenAI()
+        for i in range(3, 0, -1):
             try:
                 return await client.beta.chat.completions.parse(
                     model=MODEL,
@@ -104,7 +104,7 @@ class OpenAIOrderParser:
                     temperature=0,
                 )
             except openai.RateLimitError:
-                if i == 9:
+                if i == 1:
                     raise
                 await asyncio.sleep(2**i)
 
