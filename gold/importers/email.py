@@ -20,7 +20,7 @@ from ..importers import Importer as BaseImporter
 from ..plugins import ml
 from . import html
 
-MODEL = "gpt-4o-mini"
+MODEL = "gpt-4.1-mini"
 
 
 def decimal_fixup(f: float) -> Decimal:
