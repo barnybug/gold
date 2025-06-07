@@ -94,10 +94,10 @@ HAVING SUM(p.amount) != 0
 """,
     )
 
-    print(
-        "%d postings, %d transactions, %d accounts"
-        % (_count(tx, "postings"), _count(tx, "transactions"), _count(tx, "accounts")),
-    )
+    postings = _count(tx, "postings")
+    transactions = _count(tx, "transactions")
+    accounts = _count(tx, "accounts")
+    print(f"{postings} postings, {transactions} transactions, {accounts} accounts")
 
 
 def fix_unbalanced(tx: db.Transaction):
