@@ -544,12 +544,14 @@ class _OAuthManager:
         auth_link = self._build_auth_link(state)
         logger = self.logger
 
-        def html_response(message: str):
+        def html_response(message: str, script: str | None = None):
+            script = f"<script>{script}\n</script>" if script else ""
             html = f"""<html>
 <body>
 <h1>🪙 Gold</h1>
 <p>{message}</p>
 </body>
+{script}
 </html>
 """
             return aiohttp.web.Response(
@@ -575,7 +577,13 @@ class _OAuthManager:
                 nonlocal code
                 code = received_code
                 done.set()
-                return html_response("You can now close this tab.")
+                return html_response(
+                    "You can now close this tab.",
+                    script="""
+                      setTimeout(function() {
+                          window.close()
+                      }, 5000);""",
+                )
 
             if received_state != state:
                 logger.warning("OAuth response state mismatches.")
