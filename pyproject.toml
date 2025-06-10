@@ -32,7 +32,6 @@ build-backend = "hatchling.build"
 dev = [
     "pytest==7.2.2",
     "ruff==0.9.6",
-    "pre-commit==3.7.0",
 ]
 
 [tool.ruff]
