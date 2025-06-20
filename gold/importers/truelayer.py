@@ -544,23 +544,31 @@ class _OAuthManager:
         auth_link = self._build_auth_link(state)
         logger = self.logger
 
-        def html_response(message: str, script: str | None = None):
+        def html_response(title: str, message: str, script: str | None = None):
             script = f"<script>{script}\n</script>" if script else ""
-            html = f"""<html>
+            html = f"""<!DOCTYPE html>
+<html>
+<head>
+<title>🪙 Gold: {title}</title>
+</head>
 <body>
-<h1>🪙 Gold</h1>
+<h1>🪙 Gold: {title}</h1>
 <p>{message}</p>
 </body>
 {script}
 </html>
 """
+            # Scripts may only close windows that were opened by a script.
             return aiohttp.web.Response(
                 text=html,
                 content_type="text/html",
             )
 
         async def index_handler(request):
-            resp = html_response(f"You need to authenticate for <b>'{self.name}'</b>. You'll be redirected very soon.")
+            resp = html_response(
+                f"Authentication required: {self.name}",
+                f"You need to authenticate for <b>'{self.name}'</b>. You'll be redirected very soon.",
+            )
             refresh = f"6;{auth_link}"
             resp.headers["Refresh"] = refresh
             return resp
@@ -578,11 +586,8 @@ class _OAuthManager:
                 code = received_code
                 done.set()
                 return html_response(
+                    "Authentication success",
                     "You can now close this tab.",
-                    script="""
-                      setTimeout(function() {
-                          window.close()
-                      }, 5000);""",
                 )
 
             if received_state != state:
@@ -612,7 +617,7 @@ class _OAuthManager:
             webbrowser.open_new(index_link)
 
             # TODO: modal dialog from ui
-            print(
+            self.logger.info(
                 f"Please navigate to the following URL to complete the authorization process:\n\n{index_link}\n\n",
                 file=sys.stderr,
             )
