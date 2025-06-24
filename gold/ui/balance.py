@@ -57,6 +57,10 @@ class PostingEditor(Screen):
                 # only show open accounts
                 q = tx.query(models.Account).filter(db.eq("closed", None)).order_by("name")
                 accounts = list(q)
+                account_ids = {a.id for a in accounts}
+                if self.account and self.account.id not in account_ids:
+                    # add in closed current account
+                    accounts.append(self.account)
 
             yield Label("Date")
             yield Input(
