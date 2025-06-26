@@ -260,7 +260,10 @@ class TransactionScreen(Screen):
                 if original.description == p.description:
                     p = p._replace(description=event.posting.description)
                 if len(table.postings) == 2:  # pair of balancing postings
-                    p = p._replace(amount=-event.posting.amount, cost_amount=-event.posting.cost_amount)
+                    p = p._replace(cost_amount=-event.posting.cost_amount)
+                    if p.currency == event.posting.currency:
+                        # Only balance amounts if same currency
+                        p = p._replace(amount=-event.posting.amount)
                 postings.append(p)
             else:
                 postings.append(p)
