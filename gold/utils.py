@@ -163,7 +163,7 @@ def validate_currency(currency: str):
 
 class CurrencyValidator(Validator):
     def validate(self, value: str) -> ValidationResult:
-        if re.match(r"[A-Z][A-Z0-9]{2,}$", value):
+        if re.match(r"[A-Z][A-Z0-9]{1,}$", value):
             return self.success()
         return self.failure("Invalid currency")
 
