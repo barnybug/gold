@@ -117,4 +117,7 @@ class ImportsScreen(Screen):
         self.run_worker(self.import_run(imp), name="single_import", exit_on_error=False)
 
     async def import_run(self, imp):
-        await imp.run(self.conn, force=True)
+        try:
+            await imp.run(self.conn, force=True)
+        except Exception as ex:
+            imp.logger.exception("Importer failed: %s", ex)
