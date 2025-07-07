@@ -17,8 +17,9 @@ dependencies = [
     "textual-serve",
     "textual",
     "tqdm",
-    "playwright==1.50.0",
-    # Chrome version provided by the playwright-driver.browsers Nix package needs to match the version expected by this.
+    "playwright==1.52.0",
+    # Chrome version provided by the playwright-driver.browsers Nix package needs to match the version expected by this:
+    # https://search.nixos.org/packages?channel=25.05&show=playwright&from=0&size=50&sort=relevance&type=packages&query=playwright
 ]
 
 [project.scripts]
