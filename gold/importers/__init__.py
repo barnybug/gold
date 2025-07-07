@@ -35,7 +35,7 @@ class Manager:
                     return await result
                 return result
             except Exception as ex:
-                importer.logger.exception("Import failed: %s", ex)
+                importer.logger.exception("Importer failed: %s", ex)
             return None
 
         awaitables = [call_importer(importer) for importer in self.importers if not importer.icfg.manual]
