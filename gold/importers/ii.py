@@ -42,6 +42,7 @@ class Importer(BrowserImporter):
 
         self.logger.info("Entering email")
         await page.get_by_role("textbox", name="email").fill(email)
+        await page.get_by_role("checkbox", name="rememberMe").check()
         await page.get_by_role("button", name="Continue").click()
 
         # Password may not be required on an existing session
