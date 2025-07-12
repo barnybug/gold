@@ -38,7 +38,9 @@ class ImportsTable(DataTable):
         self.add_column("Last Refresh")
         self.add_column("Status", key="Status", width=40)
 
-        def _timestamp(d):
+        def _timestamp(d: datetime | None) -> str:
+            if d is None:
+                return ""
             return d.replace(tzinfo=UTC).astimezone(None).strftime("%Y-%m-%d %H:%M")
 
         for i in imports:
