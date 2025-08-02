@@ -116,6 +116,8 @@ class Model(BaseModel):
 
 
 class Plugin:
+    imported_account_ids = []
+
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
         self.model = None
@@ -154,6 +156,7 @@ class Plugin:
                 currency=posting.cost_currency,
                 cost_amount=-posting.cost_amount,
                 cost_currency=posting.cost_currency,
+                pending=account_id in self.imported_account_ids,
             )
             postings.append(p)
         yield postings

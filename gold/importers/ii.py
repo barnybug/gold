@@ -23,6 +23,7 @@ class StripBOM(codecs.StreamReader):
 
 class Importer(BrowserImporter):
     async def _run(self, playwright: Playwright, page, tx: db.Transaction, force: bool):
+        assert self.icfg.accounts
         self.logger.info("Opening https://www.ii.co.uk/login")
         await page.goto("https://www.ii.co.uk/login", wait_until="domcontentloaded")
 
@@ -42,7 +43,9 @@ class Importer(BrowserImporter):
 
         self.logger.info("Entering email")
         await page.get_by_role("textbox", name="email").fill(email)
-        await page.get_by_role("checkbox", name="rememberMe").check()
+        # <span> seems to intercept the checkbox, so avoiding for now.
+        # await page.get_by_label("Remember me").check()
+        # await page.get_by_role("checkbox", name="rememberMe").check()
         await page.get_by_role("button", name="Continue").click()
 
         # Password may not be required on an existing session
@@ -83,11 +86,11 @@ class Importer(BrowserImporter):
             title = await row.locator("css=a").get_attribute("title")
             assert title
             if m := re.search(r"account: (ISA|Trading|SIPP)", title):
-                account = m.group(1)
-                account_name = f"{self.icfg.account}:{account}"
+                identifier = m.group(1)
+                account_name = self.icfg.accounts[identifier]
                 self.logger.debug(f"Account: {account_name}")
             else:
-                self.logger.debug(f"Title not understood: {title}")
+                self.logger.warning(f"Title not understood: {title}")
                 continue
 
             # check if cash balance has changed
@@ -153,6 +156,7 @@ class CSVImporter(csv.Importer):
             date="date",
             debit="debit",
             description="description",
+            transaction="reference",
         )
 
     def _open(self, path: Path):
@@ -216,24 +220,21 @@ class CSVImporter(csv.Importer):
         )
         return utils.ImportStats()
 
-    def _create_entries(
+    def _expand_posting(
         self,
         header,
         row,
         posting,
-        account_name,
-        txref,
     ):
         symbol_col = header.required("Symbol")
         sedol_col = header.required("Sedol")
-        ref_col = header.required("Reference")
 
         symbol = row[symbol_col] if row[symbol_col] != "n/a" else row[sedol_col] if row[sedol_col] != "n/a" else None
         if "S Date " not in posting.description or not symbol:
             # process as default
             if symbol:
                 posting = posting._replace(payee=symbol)
-            return super()._create_entries(header, row, posting, account_name, txref)
+            return [posting]
 
         first = posting.description.split()[0]
         description = "Purchase" if posting.amount < 0 else "Sale"
@@ -257,11 +258,4 @@ class CSVImporter(csv.Importer):
                 source_id=None,
             ),
         ]
-
-        if row[ref_col] != "n/a":
-            txref = row[ref_col]
-        entries = []
-        for posting in postings:
-            entries.append(data.AddPostingEntry(posting, account_name, txref))
-
-        return entries
+        return postings

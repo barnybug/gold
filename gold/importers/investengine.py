@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from playwright.async_api import Page, Playwright, TimeoutError
+from playwright.async_api import Page, Playwright, TimeoutError, expect
 
 from .. import config, data, db, models, rules, utils
 from . import bitwarden, csv
@@ -33,7 +33,7 @@ class Row:
 
 class Importer(BrowserImporter):
     async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction, force: bool):
-        assert self.icfg.account
+        assert self.icfg.accounts
         playwright.selectors.set_test_id_attribute("data-test-id")
 
         self.logger.info("Opening https://investengine.com/login/")
@@ -70,37 +70,44 @@ class Importer(BrowserImporter):
             url = f"https://investengine.com/dashboard/portfolio/{portfolio_id}/"
             self.logger.info(f"Opening {url}")
             await page.goto(url)
-            title = await page.get_by_test_id("navigationBarCentralPart").text_content() or ""
-            if "General" in title:
-                account = "GIA"
-            elif "Pension" in title:
-                account = "SIPP"
-            elif "ISA" in title:
-                account = "ISA"
-            else:
-                raise ValueError(f"Unknown account type: {title}")
-            self.logger.debug(f"Portfolio title: {title} -> {account}")
-
-            account_name = f"{self.icfg.account}:{account}"
-
+            title = await page.get_by_test_id("goalSubtitle").text_content() or ""
+            if title not in self.icfg.accounts:
+                self.logger.warning("Account %r not configured", title)
+                continue
+            account_name = self.icfg.accounts[title]
+            # if "General" in title:
+            #     account = "GIA"
+            # elif "Pension" in title:
+            #     account = "SIPP"
+            # elif "ISA" in title:
+            #     account = "ISA"
+            # else:
+            #     raise ValueError(f"Unknown account type: {title}")
+            self.logger.debug(f"Portfolio title: {title} -> {account_name}")
             # Get transactions for each portfolio
             url = f"https://investengine.com/dashboard/transactions/?portfolio_id={portfolio_id}"
             self.logger.info(f"Opening {url}")
             await page.goto(url)
 
             rows = []
-            await page.get_by_test_id("transaction").first.wait_for()
+
+            txs = page.get_by_test_id("transaction")
+            no_txs = page.get_by_test_id("dashboardTransactionsNoTransactions")
+            await expect(txs.or_(no_txs).first).to_be_visible()
+
             for row in await page.get_by_test_id("transaction").all():
                 await row.click()  # expand
 
                 type_ = await row.locator(".Transaction-Type").text_content()
-                date = await row.locator(".Transaction-State-Wrapper span.Text_muted").text_content()
+                type_ = type_.replace("\xa0", " ")
+                date = await row.get_by_test_id("transactionDate").text_content()
+                # date = await row.locator(".Transaction-State-Wrapper span.Text_muted").text_content()
                 date = datetime.strptime(date, "%d %b %Y %H:%M")  # 11 Feb 2025 14:13
-                status = await row.locator(".Transaction-State span.Text_muted").text_content()
-                total = await row.locator(".Transaction-Money").text_content()
+                status = await row.get_by_test_id(re.compile("transactionStatus")).text_content()
+                total = await row.get_by_test_id(re.compile("transactionSum")).text_content()
                 total = re.sub(r"[^-.0-9]", "", total)
                 total = Decimal(total)
-                description = await row.locator(".Transaction-Description").inner_text()
+                description = await row.get_by_test_id("transactionDescription").inner_text()
                 parts = description.split("\n")
                 # Referral Bonus\nCash General
                 entry = Row(date, type_, status, total, parts[0], parts[1])
@@ -110,7 +117,6 @@ class Importer(BrowserImporter):
                 await row.click()  # collapse
 
             if not rows:
-                raise ValueError("No rows found")
                 self.logger.warning("No rows, skipping")
                 continue
 
@@ -143,7 +149,7 @@ class Importer(BrowserImporter):
         entries = data.dedup_entries(tx, entries)
         self.logger.info("%d new/%d entries", len(entries), total)
         if not entries:
-            return None
+            return utils.ImportStats()
 
         journal = data.Journal.open(self.cfg)
         created = journal.log(

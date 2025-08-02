@@ -73,7 +73,7 @@ class Importer(BaseImporter):
         header: Header,
         reader: Iterator,
     ):
-        stats = self._process_transactions(tx, path, header, reader)
+        stats = self._process_rows(tx, path, header, reader)
         if stats.records:
             archive_name = f"{stats.earliest:%Y-%m-%d}⁠–{stats.latest:%Y-%m-%d}.csv"
             self._archive(path, archive_name)
@@ -82,7 +82,7 @@ class Importer(BaseImporter):
     def _csv_config(self):
         return config.CSV()
 
-    def _process_transactions(
+    def _process_rows(
         self,
         tx: db.Transaction,
         path: Path,
@@ -95,7 +95,6 @@ class Importer(BaseImporter):
 
         ccfg = self.icfg.csv
         assert ccfg
-        account_col = header.optional(ccfg.account or ["account"])
         amount_col = header.optional(ccfg.amount or ["amount", "number", "value", "credit", "money in"])
         currency_col = header.optional(ccfg.currency or ["currency"])
         cost_amount_col = header.optional(ccfg.cost_amount or ["cost_number"])
@@ -113,19 +112,11 @@ class Importer(BaseImporter):
         if debit_col is None and amount_col is None:
             raise MissingColumn("debit/credit/amount")
 
-        entries = []
+        postings = []
+        tx_lookup = {}
+        account_name = self.icfg.account
+        assert account_name
         for row in reader:
-            if account_col is not None:
-                account_name = row[account_col]
-            elif self.icfg.account:
-                account_name = self.icfg.account
-            else:
-                raise MissingColumn("account")
-            if account_name not in account_check:
-                if not tx.query(models.Account).first(name=account_name):
-                    raise AccountNotFound(f"Account doesn't exist: {account_name}")
-                account_check.add(account_name)
-
             date = utils.parse_timestamp(row[date_col])
             payee = row[payee_col] if payee_col is not None else None
             txref = row[txref_col] if txref_col is not None else None
@@ -173,16 +164,14 @@ class Importer(BaseImporter):
                 cost_currency=cost_currency,
                 transaction_id=None,
                 source_id=None,
+                pending=False,
             )
             posting = rules.apply(self.cfg.rules, posting, account_name)
-            results = self._create_entries(
-                header,
-                row,
-                posting,
-                account_name,
-                txref,
-            )
-            entries.extend(results)
+            row_postings = self._expand_posting(header, row, posting)
+            postings.extend(row_postings)
+            if len(row_postings) > 1 and txref != "n/a":
+                for p in row_postings:
+                    tx_lookup[p] = txref
 
             if balance_col:
                 balance, currency = utils.parse_value(row[balance_col], currency)
@@ -193,6 +182,8 @@ class Importer(BaseImporter):
                         currency,
                     )
                 )
+
+        entries = self._create_entries(tx, account_name, [], postings, tx_lookup)
         self.logger.debug("raw entries: %d", len(entries))
 
         for account_name, bs in balances.items():
@@ -216,7 +207,7 @@ class Importer(BaseImporter):
 
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         total = len(entries)
-        entries = data.dedup_entries(tx, entries)
+        data.generate_keys(entries)
         self.logger.info("%d new/%d entries", len(entries), total)
         if not entries:
             return utils.ImportStats.postings(postings, 0)
@@ -236,15 +227,13 @@ class Importer(BaseImporter):
             shutil.move(path, archive_path)
             self.logger.info("Archived %s->%s", path, archive_path)
 
-    def _create_entries(
+    def _expand_posting(
         self,
         header,
         row,
         posting,
-        account_name,
-        txref,
     ):
-        return [data.AddPostingEntry(posting, account_name, txref)]
+        return [posting]  # default noop, overridden by sub-classes
 
     def run(self, conn: db.Connection, force: bool, debug: bool = False):
         source = Path(self.icfg.source).expanduser()

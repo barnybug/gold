@@ -11,7 +11,7 @@ import webbrowser
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, Tuple
 
 import aiohttp.web
 import httpx
@@ -21,6 +21,7 @@ from gold import rules
 
 from .. import config, data, db, models, utils
 from ..importers import Importer as BaseImporter
+from ..models import Posting
 
 
 def format_iso_datetime(timestamp_s: float) -> str:
@@ -58,22 +59,8 @@ class Transaction:
         # Amex doesn't, so use mutable
         return data.hash_key(self.transaction_id)
 
-    @property
-    def loose_key(self):
-        return data.hash_key(self.timestamp.strftime("%Y-%m-%d"), str(self.amount))
-
     def __str__(self) -> str:
         return f"""{self.timestamp} '{self.payee}' "{self.description}" {self.currency}{self.amount}"""
-
-
-def loose_key(posting: models.Posting, days: int):
-    # Date only, amount
-    # transaction id and payee are not invariant for Amex pending->confirmed
-    timestamp = posting.timestamp + datetime.timedelta(days=days)
-    return data.hash_key(
-        timestamp.strftime("%Y-%m-%d"),
-        str(posting.amount),
-    )
 
 
 def make_transaction(row: dict, pending: bool = False):
@@ -179,14 +166,14 @@ class Importer(BaseImporter):
         entries = []
         for typ in types:
             for account_id, cfg in self.state[typ].items():
-                await self.process_account(tx, account_id, cfg, typ, entries)
+                entries += await self.process_account(tx, account_id, cfg, typ)
 
         self._save_state(refreshed=True)
 
-        entries = data.dedup_entries(tx, entries)
         if not entries:
             return utils.ImportStats()
 
+        data.generate_keys(entries)
         journal = data.Journal.open(self.cfg)
         created = journal.log(
             tx,
@@ -206,60 +193,25 @@ class Importer(BaseImporter):
         for key, value in self.icfg.accounts.items():
             if key in cfg["name"]:
                 return value
-        self.logger.warning("Account %s not configured", cfg["name"])
+        self.logger.warning("Account %r not configured", cfg["name"])
         return None
 
-    async def process_account(self, tx, account_id, cfg, typ, entries):
+    async def process_account(self, tx: db.Transaction, account_id: int, cfg: dict, typ: str):
         account_name = self._match_account_name(cfg)
         if not account_name:
-            return None
+            return []
         account = tx.query(models.Account).lookup(name=account_name)
 
         self.logger.info(f"Fetching {account_name}...")
-        pending = await self._fetch_transactions(account_id, cfg, typ, True)
-        confirmed = await self._fetch_transactions(account_id, cfg, typ, False)
+        tx_lookup = {}
+        pending = await self._fetch_transactions(account_id, cfg, typ, True, tx_lookup)
+        confirmed = await self._fetch_transactions(account_id, cfg, typ, False, tx_lookup)
 
-        previous_pending = list(tx.query(models.Posting).filter_by(account_id=account.id, pending=True))
+        # Apply rules (could run later?)
+        pending = [rules.apply(self.cfg.rules, p, account_name) for p in pending]
+        confirmed = [rules.apply(self.cfg.rules, p, account_name) for p in confirmed]
 
-        # Remove already confirmed transactions from list to be unable to match previous pending postings
-        new_confirmed = []
-        for trn in confirmed:
-            existing_posting = next(iter(tx.query(models.Posting).filter_by(key=trn.key, pending=False)), None)
-            if not existing_posting:
-                new_confirmed.append(trn)
-
-        new_transactions, confirmations, rescinded = self.deduplicate_logic(pending, new_confirmed, previous_pending)
-        self.logger.info(
-            "% -10s Pending%- 2d Confirmed%- 4d New%- 2d Confirmations%- 2d Rescinded%- 2d Pending postings%- 2d",
-            account_name.split(":")[-1],
-            len(pending),
-            len(confirmed),
-            len(new_confirmed),
-            len(confirmations),
-            len(rescinded),
-            len(previous_pending),
-        )
-
-        # New transactions => AddPostingEntry
-        for trn in new_transactions:
-            # self.logger.debug(trn)
-            transaction = None
-            if trn.meta.get("provider_category") == "EXCHANGE":
-                # Pair currency exchange transactions automatically
-                transaction = trn.provider_transaction_id
-
-            posting = self.transaction_to_posting(trn, account_name)
-            entry = data.AddPostingEntry(posting, account_name, transaction)
-            entries.append(entry)
-
-        # Confirmations => UpdatePostingEntry
-        for posting, ctrn in confirmations:
-            entries.append(self.update_pending_entry(posting, ctrn, account_name))
-
-        # Rescinded => DeletePostingEntry
-        for posting in rescinded:
-            entry = data.DeletePostingEntry(posting.key)
-            entries.append(entry)
+        entries = self._create_entries(tx, account_name, pending, confirmed, tx_lookup)
 
         if utils.assertion_due(tx, account_name, utils.utcnow()):
             # add assertions periodically
@@ -274,79 +226,10 @@ class Importer(BaseImporter):
             entry = data.AddAssertionEntry(assertion, account_name)
             entries.append(entry)
 
-    def deduplicate_logic(
-        self,
-        pending: list[Transaction],
-        confirmed: list[Transaction],
-        previous_pending: list[models.Posting],
-    ):
-        pending = [trn for trn in pending if not trn.amount.is_zero()]  # Ignore card checks
-        pending_by_key = {trn.key: trn for trn in pending}
+        return entries
 
-        confirmed_by_key = {trn.key: [trn] for trn in confirmed}
-        # Loose key could duplicate, so values should be a list
-        confirmed_by_loose_key = defaultdict(list)
-        for trn in confirmed:
-            confirmed_by_loose_key[trn.loose_key].append(trn)
-
-        # write_transactions(pending, self.icfg.source, True)
-        # write_transactions(confirmed, self.icfg.source, False)
-
-        # Compare previous to current pending transactions
-        confirmations = []
-        rescinded = []
-        for posting in previous_pending:
-            if posting.key in pending_by_key:
-                self.logger.debug("Still pending: %s", posting)
-                del pending_by_key[posting.key]
-                continue
-
-            # No longer pending transactions:
-            # - Has it become a confirmed transaction
-            # Well behaved providers may be a match on key
-            # Less well behaved providers may be a loose match
-            # Some providers update the transaction date when confirmed, so try loose keys for
-            # a few next days to match the posted transaction date. Allowing 2 days to confirm, plus up to 3
-            # non-working days, allows up to 5 days offset.
-            exact_methods = [("exact", confirmed_by_key, posting.key)]
-            loose_methods = [
-                (f"loose {days}", confirmed_by_loose_key, loose_key(posting, days)) for days in range(-1, 6)
-            ]
-            for method, lookup, key in exact_methods + loose_methods:
-                if ctrns := lookup.get(key):
-                    ctrn = ctrns.pop(0)
-                    self.logger.debug(f"Confirmed pending ({method}): %s => confirmed: %s", posting, ctrn)
-                    del confirmed_by_key[ctrn.key]
-                    confirmations.append((posting, ctrn))
-                    break
-            else:
-                # Previously pending transaction gone
-                self.logger.debug("Pending rescinded: %s", posting)
-                rescinded.append(posting)
-
-        new_transactions = list(pending_by_key.values())
-        new_transactions.extend(value for values in confirmed_by_key.values() for value in values)
-        new_transactions.sort(key=lambda t: t.timestamp)
-        for trn in new_transactions:
-            self.logger.debug(f"New (pending:%s): %s", trn.pending, trn)
-
-        return new_transactions, confirmations, rescinded
-
-    def update_pending_entry(self, posting: models.Posting, trn: Transaction, account: str):
-        # Update a pending Posting to confirmed transaction
-        updates: dict[str, Any] = {"pending": False}
-        if posting.key != trn.key:
-            updates["key"] = trn.key
-        new_posting = self.transaction_to_posting(trn, account)
-        if posting.payee != new_posting.payee:
-            updates["payee"] = new_posting.payee
-        if posting.description != new_posting.description:
-            updates["description"] = new_posting.description
-        entry = data.UpdatePostingEntry(posting.key, updates)
-        return entry
-
-    def transaction_to_posting(self, trn: Transaction, account: str) -> models.Posting:
-        posting = models.Posting(
+    def transaction_to_posting(self, trn: Transaction) -> Posting:
+        posting = Posting(
             id=None,
             key=trn.key,
             account_id=None,
@@ -360,7 +243,6 @@ class Importer(BaseImporter):
             transaction_id=None,
             pending=trn.pending,
         )
-        posting = rules.apply(self.cfg.rules, posting, account)
         return posting
 
     async def _auth_headers(self) -> dict[str, str]:
@@ -408,8 +290,13 @@ class Importer(BaseImporter):
         }
 
     async def _fetch_transactions(
-        self, account_id: str, account: dict[str, Any], typ: str, is_pending: bool
-    ) -> list[Transaction]:
+        self,
+        account_id: int,
+        account: dict[str, Any],
+        typ: str,
+        is_pending: bool,
+        tx_lookup: dict,
+    ) -> list[Posting]:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/transactions"
         if is_pending:
             url += "/pending"
@@ -430,9 +317,16 @@ class Importer(BaseImporter):
         transactions = [t for t in transactions if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])]
         if len(transactions) != count:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
-        return transactions
 
-    async def _fetch_balance(self, account_id: str, account: dict[str, Any], typ: str, account_name: str) -> Balance:
+        postings = [self.transaction_to_posting(trn) for trn in transactions]
+        for posting, trn in zip(postings, transactions, strict=False):
+            if trn.meta.get("provider_category") == "EXCHANGE":
+                # Pair currency exchange transactions automatically
+                tx_lookup[posting] = trn.provider_transaction_id
+
+        return postings
+
+    async def _fetch_balance(self, account_id: int, account: dict[str, Any], typ: str, account_name: str) -> Balance:
         url = f"https://api.truelayer.com/data/v1/{typ}/{account_id}/balance"
         self.logger.info("Fetching balance for %s", account_name)
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_CONFIG) as client:
