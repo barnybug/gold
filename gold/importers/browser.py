@@ -20,8 +20,6 @@ class BrowserImporter(BaseImporter):
                 # Run
                 try:
                     result = await self._run(playwright, page, tx, force)
-                    # Cleanup
-                    await self.save_cookies(context)
                     self._save_state(refreshed=True)
                     self.logger.info("Success: %s", result)
                     return result
@@ -38,6 +36,7 @@ class BrowserImporter(BaseImporter):
                         Path("page.html").write_text(html)
                         self.logger.info("Page html saved to page.html")
                 finally:
+                    await self.save_cookies(context)
                     await browser.close()
                 return None
 
