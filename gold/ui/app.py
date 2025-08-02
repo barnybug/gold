@@ -28,7 +28,7 @@ from textual.widgets import (
 from textual.widgets._tree import TreeNode
 from textual.widgets.tree import TreeNode
 
-from .. import config, data, db, importers, models, utils
+from .. import config, data, db, importers, models, plugins, utils
 from ..utils import Position
 from . import dialog, logs
 from .accounts import AccountsScreen
@@ -566,7 +566,12 @@ class GoldApp(App):
         self.conn = db.connect(self.cfg.data)
         self.importers = importers.Manager(self.cfg)
         self.importers.create()
-        self.install_screen(BalanceScreen(self.cfg, self.conn), "balance")
+        with self.conn.begin() as tx:
+            imported_account_ids = [
+                tx.query(models.Account).lookup(name=name).id for name in self.importers.imported_accounts
+            ]
+        loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins, imported_account_ids)
+        self.install_screen(BalanceScreen(self.cfg, self.conn, loaded_plugins), "balance")
         self.install_screen(AccountsScreen(self.cfg, self.conn), "accounts")
         self.install_screen(logs_screen, "logs")
         self.install_screen(ImportsScreen(self.importers, self.conn), "imports")

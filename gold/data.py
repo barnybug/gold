@@ -1,16 +1,14 @@
+import hashlib
+import pickle
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
-import hashlib
 from pathlib import Path
-import pickle
-from rich.pretty import pretty_repr
-import uuid
 from typing import NamedTuple, Optional
 
+from rich.pretty import pretty_repr
 
-from . import config
-from . import db
-from . import models
+from . import config, db, models
 
 
 def hash_key(*args: str) -> bytes:
@@ -37,9 +35,22 @@ def keygen(posting: models.Posting, account_name: str, keys: set[bytes]):
     return key
 
 
-def dedup_entries(tx: db.Transaction, entries: list):
-    # Deduplicate entries
+def generate_keys(entries: list):
     keys = set()
+    for i, entry in enumerate(entries):
+        if isinstance(entry, AddPostingEntry):
+            if entry.posting.key is None:
+                key = keygen(entry.posting, entry.account, keys)
+                entries[i] = entry._replace(posting=entry.posting._replace(key=key))
+            else:
+                keys.add(entry.posting.key)
+    return keys
+
+
+def dedup_entries(tx: db.Transaction, entries: list):
+    keys = generate_keys(entries)
+
+    # Deduplicate entries
     for i, entry in enumerate(entries):
         if isinstance(entry, AddPostingEntry):
             if entry.posting.key is None:

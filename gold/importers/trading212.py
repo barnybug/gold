@@ -37,11 +37,11 @@ class Importer(BaseImporter):
         if filename:
             with conn.begin() as tx:
                 stats = self._process(tx, filename)
+            self.state.update({"free": free, "time_from": time_to})
+            self._save_state(refreshed=True)
         else:
             stats = utils.ImportStats()
 
-        self.state.update({"free": free, "time_from": time_to})
-        self._save_state(refreshed=True)
         self.logger.info("Success: %s", stats)
         return stats
 
@@ -143,6 +143,13 @@ SHARE_ACTIONS = (
 
 
 class CSVImporter(csv.Importer):
+    """
+    Action,Time,ISIN,Ticker,Name,Notes,ID,Quantity,Price / share,Currency (Price / share),Exchange rate,Currency (Result),Total,Currency (Total),Merchant name,Merchant category
+    Market buy,2025-01-02 10:00:00.00,LU1230136894,CSH2,"Amundi Smart Overnight Return GBP Hedged (Acc)",,EOF00000000001,0.1000000000,10000.0000000000,GBX,100.00000000,"GBP",10.00,"GBP",,
+    Deposit,2025-01-02 10:00:00.000,,,,"Transaction ID: 00000000-0000-0000-0000-000000000001",00000000-0000-0000-0000-000000000002,,,,,,100.00,"GBP",,
+    Card debit,2025-01-02 10:00:00,,,,,00000000-0000-0000-0000-000000000003,,,,,,-1.00,"GBP","Example Cafe","RESTAURANTS"
+    """
+
     def _csv_config(self):
         return config.CSV(
             amount="total",
@@ -153,13 +160,11 @@ class CSVImporter(csv.Importer):
             transaction="id",
         )
 
-    def _create_entries(
+    def _expand_posting(
         self,
         header,
         row,
         posting,
-        account_name,
-        txref,
     ):
         action = row[header.required("Action")]
 
@@ -171,8 +176,10 @@ class CSVImporter(csv.Importer):
                         posting = posting._replace(description=notes)
             elif action == "Card debit":
                 merchant = row[header.required("Merchant name")]
-                posting = posting._replace(payee=merchant)
-            return super()._create_entries(header, row, posting, account_name, None)
+                merchant_category = row[header.required("Merchant category")].title()
+                description = f"{posting.description} {merchant_category}"
+                posting = posting._replace(payee=merchant, description=description)
+            return [posting]
 
         if action not in SHARE_ACTIONS:
             raise csv.InvalidFormat(f"Unhandled transaction {posting.description} t212 import")
@@ -180,7 +187,7 @@ class CSVImporter(csv.Importer):
         isin_col = header.required("ISIN")
         name_col = header.required("Name")
         ticker_col = header.required("Ticker")
-        units_col = header.required("No. of shares")
+        units_col = header.required("Quantity")  # Was "No. of shares"
 
         symbol = row[ticker_col] if row[ticker_col] else row[isin_col]
 
@@ -230,5 +237,4 @@ class CSVImporter(csv.Importer):
                 asset,
             ]
 
-        entries = [data.AddPostingEntry(posting, account_name, txref) for posting in postings]
-        return entries
+        return postings

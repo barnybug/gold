@@ -44,8 +44,11 @@ class ImportsTable(DataTable):
             return d.replace(tzinfo=UTC).astimezone(None).strftime("%Y-%m-%d %H:%M")
 
         for i in imports:
+            account = ", ".join(i.accounts) or "unknown"
+            if len(account) > 70:
+                account = account[:70] + "..."
             self.add_row(
-                Text(i.account),
+                Text(account),
                 Text(i.icfg.module),
                 Text(_timestamp(i.last_refresh)),
                 Text(self.last_status.get(i.id, "")),

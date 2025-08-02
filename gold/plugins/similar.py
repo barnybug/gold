@@ -1,8 +1,6 @@
 import itertools
 
-from .. import config
-from .. import db
-from .. import models
+from .. import config, db, models
 
 
 def transaction(query):
@@ -12,6 +10,8 @@ def transaction(query):
 
 
 class Plugin:
+    imported_account_ids = []
+
     def predict(
         self,
         tx: db.Transaction,
@@ -65,6 +65,7 @@ SELECT similar.id, similar.transaction_id
                     currency=currency,
                     cost_amount=amount,
                     cost_currency=currency,
+                    pending=other.account_id in self.imported_account_ids,
                 )
                 postings.append(p)
             yield postings

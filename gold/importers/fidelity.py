@@ -105,7 +105,9 @@ class Importer(BrowserImporter):
             await download.save_as(dest)
             self.logger.info(f"Download successful {dest}")
 
-            await page.get_by_role("link", name="Clear filters").click()
+            # await page.get_by_role("link", name="Clear filters").click()
+            # await page.locator("#historic-transactions-table").get_by_role("link", name="Clear filters").click()
+            await page.locator("#txt-navigation-layout-view").get_by_role("link", name="Clear filters").click()
             await page.locator("#ledger-drawer-section").click()
 
             stats += self._process(tx, dest, account_name)
@@ -136,19 +138,17 @@ class CSVImporter(csv.Importer):
             skiprows=7,
         )
 
-    def _create_entries(
+    def _expand_posting(
         self,
         header,
         row,
         posting,
-        account_name,
-        txref,
     ):
         if posting.description in ("Cash Out For Buy", "Cash In From Sale", "Cash In", "Cash Out"):
             return []  # ignored
 
         if re.match(r"(Cash |Tax Relief)", posting.description):
-            return super()._create_entries(header, row, posting, account_name, None)
+            return [posting]
 
         # "Buy", "Buy From Regular Savings Plan", "Buy For Switch", "Sell For Switch"
         if not posting.description.startswith("Buy") and not posting.description.startswith("Sell"):
@@ -177,6 +177,4 @@ class CSVImporter(csv.Importer):
             posting._replace(amount=-posting.amount, cost_amount=-posting.amount, payee=symbol),
             asset,
         ]
-
-        entries = [data.AddPostingEntry(posting, account_name, txref) for posting in postings]
-        return entries
+        return [postings]

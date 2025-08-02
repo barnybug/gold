@@ -136,6 +136,7 @@ class PostingEditor(Screen):
             cost_amount=cost_amount,
             cost_currency=cost_currency,
             transaction_id=self.posting.transaction_id,
+            pending=self.posting.pending,
         )
         return posting
 
@@ -370,11 +371,17 @@ class BalanceScreen(TransactionScreen):
         ("s", "skip", "Skip"),
     ]
 
-    def __init__(self, *args, **kwargs):
+    def __init__(
+        self,
+        cfg: config.Config,
+        conn: db.Connection,
+        plugins: list[plugins.BasePlugin],
+    ):
         self.logger = logging.getLogger("balance")
         self.skipped = set()
         self.finished = False
-        super().__init__(*args, **kwargs)
+        self.plugins = plugins
+        super().__init__(cfg, conn)
 
     def buttons(self):
         yield Button("[u]O[/u]K", id="ok", variant="success")
@@ -386,7 +393,7 @@ class BalanceScreen(TransactionScreen):
 
     def suggest_proposals(self):
         with self.conn.begin() as tx:
-            pending = []
+            pending: list[list[models.Posting]] = []
             # unbalanced transactions
             for p in list(
                 tx.query(models.Posting)
@@ -419,8 +426,7 @@ class BalanceScreen(TransactionScreen):
             self.skipped.update(p.id for p in postings)
 
             # Suggestions
-            loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins)
-            for plugin in loaded_plugins:
+            for plugin in self.plugins:
                 name = plugin.__module__
                 for prediction in plugin.predict(tx, postings, pending[1:]):
                     # key by value and accounts only (not date/description)
