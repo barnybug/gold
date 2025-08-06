@@ -144,10 +144,15 @@ SHARE_ACTIONS = (
 
 class CSVImporter(csv.Importer):
     """
+    Examples:
+
     Action,Time,ISIN,Ticker,Name,Notes,ID,Quantity,Price / share,Currency (Price / share),Exchange rate,Currency (Result),Total,Currency (Total),Merchant name,Merchant category
     Market buy,2025-01-02 10:00:00.00,LU1230136894,CSH2,"Amundi Smart Overnight Return GBP Hedged (Acc)",,EOF00000000001,0.1000000000,10000.0000000000,GBX,100.00000000,"GBP",10.00,"GBP",,
     Deposit,2025-01-02 10:00:00.000,,,,"Transaction ID: 00000000-0000-0000-0000-000000000001",00000000-0000-0000-0000-000000000002,,,,,,100.00,"GBP",,
     Card debit,2025-01-02 10:00:00,,,,,00000000-0000-0000-0000-000000000003,,,,,,-1.00,"GBP","Example Cafe","RESTAURANTS"
+
+    Action,Time,ISIN,Ticker,Name,ID,No. of shares,Price / share,Currency (Price / share),Exchange rate,Currency (Result),Total,Currency (Total)
+    Market buy,2025-01-03 10:00:00.000,LU1230136894,CSH2,"Amundi Smart Overnight Return GBP Hedged (Acc)",EOF00000000002,0.1000000000,10000.0000000000,GBX,100.00000000,"GBP",10.00,"GBP"
     """
 
     def _csv_config(self):
@@ -187,7 +192,15 @@ class CSVImporter(csv.Importer):
         isin_col = header.required("ISIN")
         name_col = header.required("Name")
         ticker_col = header.required("Ticker")
-        units_col = header.required("Quantity")  # Was "No. of shares"
+        # Seen either used...
+        quantity_col = header.optional("Quantity")
+        units_col = header.optional("No. of shares")
+        if quantity_col is None and units_col is None:
+            raise ValueError(f"Neither columns 'Quantity' or 'No. of shares' not found")
+        if quantity_col is not None and units_col is not None:
+            raise ValueError(f"Both columns 'Quantity' and 'No. of shares' found")
+        if units_col is None:
+            units_col = quantity_col
 
         symbol = row[ticker_col] if row[ticker_col] else row[isin_col]
 
