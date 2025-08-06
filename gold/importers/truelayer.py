@@ -513,7 +513,6 @@ class _OAuthManager:
             # TODO: modal dialog from ui
             self.logger.info(
                 f"Please navigate to the following URL to complete the authorization process:\n\n{index_link}\n\n",
-                file=sys.stderr,
             )
 
             self.logger.info("Awaiting code")

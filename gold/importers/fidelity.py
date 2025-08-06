@@ -73,6 +73,9 @@ class Importer(BrowserImporter):
             # get span with class "account-id"
             account_id = await row.locator("css=span[class='account-id']").text_content()
             balance = await row.locator("css=span[class='account-bal']").text_content() or ""
+            if account_id not in self.icfg.accounts:
+                self.logger.warning("Account id: %s not configured", account_id)
+                continue
             account_name = self.icfg.accounts[account_id]
 
             self.logger.debug(f"Account {account_name} ({account_id}) balance {balance}")
