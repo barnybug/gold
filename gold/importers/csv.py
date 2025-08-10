@@ -90,7 +90,6 @@ class Importer(BaseImporter):
         reader: Iterator,
     ):
         balances = defaultdict(list)
-        account_check = set()
         journal = data.Journal.open(self.cfg)
 
         ccfg = self.icfg.csv
@@ -116,10 +115,13 @@ class Importer(BaseImporter):
         tx_lookup = {}
         account_name = self.icfg.account
         assert account_name
+        keys = set()
         for row in reader:
             date = utils.parse_timestamp(row[date_col])
             payee = row[payee_col] if payee_col is not None else None
             txref = row[txref_col] if txref_col is not None else None
+            if txref == "n/a":
+                txref = None
             description = row[description_col] if description_col is not None else None
 
             if currency_col is not None:
@@ -167,11 +169,19 @@ class Importer(BaseImporter):
                 pending=False,
             )
             posting = rules.apply(self.cfg.rules, posting, account_name)
+            # Expand share dealing transactions, etc.
             row_postings = self._expand_posting(header, row, posting)
+            # Generate keys
+            for i, p in enumerate(row_postings):
+                if p.key is None:
+                    row_postings[i] = p._replace(key=data.keygen(p, account_name, keys))
+
             postings.extend(row_postings)
-            if len(row_postings) > 1 and txref != "n/a":
+
+            # Record transaction reference to group together postings in a transaction
+            if len(row_postings) > 1 and txref:
                 for p in row_postings:
-                    tx_lookup[p] = txref
+                    tx_lookup[p.key] = txref
 
             if balance_col:
                 balance, currency = utils.parse_value(row[balance_col], currency)
@@ -207,7 +217,6 @@ class Importer(BaseImporter):
 
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         total = len(entries)
-        data.generate_keys(entries)
         self.logger.info("%d new/%d entries", len(entries), total)
         if not entries:
             return utils.ImportStats.postings(postings, 0)

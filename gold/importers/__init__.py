@@ -131,6 +131,10 @@ class Importer(abc.ABC):
         confirmed: list[Posting],
         tx_lookup: dict,
     ):
+        for p in pending:
+            assert p.key
+        for p in confirmed:
+            assert p.key
         entries = []
         account = tx.query(Account).lookup(name=account_name)
         previous_pending = list(tx.query(Posting).filter_by(account_id=account.id, pending=True))
@@ -138,9 +142,9 @@ class Importer(abc.ABC):
         # Remove already confirmed transactions from list to be unable to match previous pending postings
         new_confirmed: list[Posting] = []
         existing: list[Posting] = []
+
         for posting in confirmed:
-            existing_posting = next(iter(tx.query(Posting).filter_by(key=posting.key, pending=False)), None)
-            if existing_posting:
+            if posting.key and (next(iter(tx.query(Posting).filter_by(key=posting.key, pending=False)), None)):
                 existing.append(posting)
             else:
                 new_confirmed.append(posting)
@@ -157,14 +161,13 @@ class Importer(abc.ABC):
         self.logger.info(
             "%d Confirmed => %d New + %d Existing",
             len(confirmed),
-            len(new_confirmed),
+            len(new_postings),
             len(existing),
         )
 
         # New postings => AddPostingEntry
         for posting in new_postings:
-            # self.logger.debug(posting)
-            entry = data.AddPostingEntry(posting, account_name, tx_lookup.get(posting))
+            entry = data.AddPostingEntry(posting, account_name, tx_lookup.get(posting.key))
             entries.append(entry)
 
         # Confirmations => UpdatePostingEntry

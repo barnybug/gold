@@ -35,30 +35,18 @@ def keygen(posting: models.Posting, account_name: str, keys: set[bytes]):
     return key
 
 
-def generate_keys(entries: list):
+def generate_keys(postings: list[models.Posting], account: str):
     keys = set()
-    for i, entry in enumerate(entries):
-        if isinstance(entry, AddPostingEntry):
-            if entry.posting.key is None:
-                key = keygen(entry.posting, entry.account, keys)
-                entries[i] = entry._replace(posting=entry.posting._replace(key=key))
-            else:
-                keys.add(entry.posting.key)
-    return keys
+    for i, posting in enumerate(postings):
+        if posting.key is None:
+            key = keygen(posting, account, keys)
+            postings[i] = posting._replace(key=key)
+        keys.add(posting.key)
 
 
 def dedup_entries(tx: db.Transaction, entries: list):
-    keys = generate_keys(entries)
-
     # Deduplicate entries
-    for i, entry in enumerate(entries):
-        if isinstance(entry, AddPostingEntry):
-            if entry.posting.key is None:
-                key = keygen(entry.posting, entry.account, keys)
-                entries[i] = entry._replace(posting=entry.posting._replace(key=key))
-            else:
-                keys.add(entry.posting.key)
-
+    keys = [key for entry in entries for key in ([entry.posting.key] if isinstance(entry, AddPostingEntry) else [])]
     dups = {row.key for row in tx.query(models.Posting).filter(db.in_("key", keys))}
     entries = [entry for entry in entries if not isinstance(entry, AddPostingEntry) or entry.posting.key not in dups]
     return entries

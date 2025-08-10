@@ -99,8 +99,8 @@ class Importer(BrowserImporter):
                 cash = m.group(1)
                 self.logger.debug("Cash balance: %s", cash)
                 balances = self.state.setdefault("balances", {})
-                if cash == balances.get(account_name):
-                    self.logger.info("Skipped, no change in cash balance %s", cash)
+                if cash == balances.get(account_name) and not force:
+                    self.logger.info("Skipped: no change in cash balance %s", cash)
                     continue
 
                 balances[account_name] = cash
@@ -149,6 +149,14 @@ class Importer(BrowserImporter):
 
 
 class CSVImporter(csv.Importer):
+    """
+    Date,Settlement Date,Symbol,Sedol,Quantity,Price,Description,Reference,Debit,Credit,Running Balance
+    06/08/2025,08/08/2025,IGL5,BMWGBG2,1737,£5.50851,1737 ISHS IIIETF  Del    5.50 S Date 08/08/25,27725US868T,"£9,568.30",n/a,£3.97
+    29/07/2025,29/07/2025,n/a,n/a,n/a,n/a,Debit card payment,n/a,n/a,"£6,000.00","£9,572.27"
+    28/07/2025,28/07/2025,n/a,n/a,n/a,n/a,Gross interest to 24/07/25,n/a,n/a,£1.02,"£3,572.27"
+    22/07/2025,22/07/2025,n/a,n/a,n/a,n/a,Basic rate tax relief 06/05/25-05/06/25,n/a,n/a,"£3,570.82","£3,571.25"
+    """
+
     def _csv_config(self):
         return config.CSV(
             amount="credit",
