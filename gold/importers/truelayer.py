@@ -11,7 +11,7 @@ import webbrowser
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Tuple
+from typing import Any
 
 import aiohttp.web
 import httpx
@@ -166,14 +166,13 @@ class Importer(BaseImporter):
         entries = []
         for typ in types:
             for account_id, cfg in self.state[typ].items():
-                entries += await self.process_account(tx, account_id, cfg, typ)
+                entries += await self._process_account(tx, account_id, cfg, typ)
 
         self._save_state(refreshed=True)
 
         if not entries:
             return utils.ImportStats()
 
-        data.generate_keys(entries)
         journal = data.Journal.open(self.cfg)
         created = journal.log(
             tx,
@@ -196,7 +195,7 @@ class Importer(BaseImporter):
         self.logger.warning("Account %r not configured", cfg["name"])
         return None
 
-    async def process_account(self, tx: db.Transaction, account_id: int, cfg: dict, typ: str):
+    async def _process_account(self, tx: db.Transaction, account_id: int, cfg: dict, typ: str):
         account_name = self._match_account_name(cfg)
         if not account_name:
             return []
