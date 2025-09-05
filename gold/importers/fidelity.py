@@ -54,12 +54,14 @@ class Importer(BrowserImporter):
             self.logger.info("Already logged in")
             await back_to_accounts.click()
 
-        try:
-            # Check there's no interstitial popup
-            await page.get_by_label("Close", exact=True).click(timeout=2000)
-            self.logger.info("Closed popup")
-        except TimeoutError:
-            pass
+        for i in range(2):
+            # Multiple popups!
+            try:
+                # Check there's no interstitial popup
+                await page.get_by_label("Close", exact=True).click(timeout=2000)
+                self.logger.info("Closed popup")
+            except TimeoutError:
+                pass
 
         self.logger.info("Navigating to transaction history")
         await page.get_by_role("link", name="Transaction history").click()
@@ -180,4 +182,4 @@ class CSVImporter(csv.Importer):
             posting._replace(amount=-posting.amount, cost_amount=-posting.amount, payee=symbol),
             asset,
         ]
-        return [postings]
+        return postings
