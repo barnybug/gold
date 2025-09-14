@@ -49,13 +49,13 @@ class Importer(BrowserImporter):
         await page.get_by_role("button", name="Continue").click()
 
         # Password may not be required on an existing session
-        password_input = page.get_by_label("Password").locator("visible=true")
+        password_input = page.get_by_role("textbox", name="Password").locator("visible=true")
         summary = page.get_by_text("Summary").locator("visible=true")
 
         await expect(password_input.or_(summary).first).to_be_visible()
         if await password_input.is_visible():
             self.logger.info("Entering password")
-            await page.get_by_label("Password").fill(password)
+            await password_input.fill(password)
             self.logger.info("Log In")
             await page.get_by_role("button", name="Log In").click()
 
