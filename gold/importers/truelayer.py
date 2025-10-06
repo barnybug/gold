@@ -185,7 +185,7 @@ class Importer(BaseImporter):
 
     def _match_account_name(self, cfg: dict):
         if not self.icfg.accounts:
-            self.logger.warning("No accounts configured yet")
+            self.logger.warning("No accounts configured yet: %s", cfg)
             return None
         if cfg["liability"] and (account_name := self.icfg.accounts.get("Liability")):
             return account_name
