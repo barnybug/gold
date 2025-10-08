@@ -5,3 +5,5 @@ data.backup/
 .envrc
 page.html
 screenshot.png
+.devenv/
+.devenv.flake.nix
