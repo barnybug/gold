@@ -256,10 +256,9 @@ class DateFilter(Widget):
     def on_button_pressed(self, event: Button.Pressed):
         now = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         tax_year = now.replace(month=4, day=6)
-        if now > tax_year:
+        if now < tax_year:
             tax_year = tax_year.replace(year=tax_year.year - 1)
 
-        tax_year = tax_year.replace(year=tax_year.year - 1)
         if event.button.id == "last_tax_year":
             self.start_date.value = tax_year.replace(year=tax_year.year - 1).strftime("%Y-%m-%d")
             self.end_date.value = tax_year.strftime("%Y-%m-%d")
