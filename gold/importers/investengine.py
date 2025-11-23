@@ -65,6 +65,7 @@ class Importer(BrowserImporter):
         self.logger.debug("%d portfolios", len(portfolio_ids))
 
         entries = []
+        postings = []
         for portfolio_id in portfolio_ids:
             # Get portfolio name
             url = f"https://investengine.com/dashboard/portfolio/{portfolio_id}/"
@@ -122,6 +123,8 @@ class Importer(BrowserImporter):
 
             rows.sort(key=lambda entry: entry.date)
 
+            keys = set()
+            tx_lookup = {}
             for row in rows:
                 if row.type_ in ("Portfolio transfer out", "Portfolio transfer in"):
                     continue  # Ignore transfers between portfolios
@@ -138,15 +141,25 @@ class Importer(BrowserImporter):
                 posting = rules.apply(self.cfg.rules, posting, account_name)
 
                 if row.type_ in ("SIPP top up", "SIPP rebate", "Top up", "Dividend"):
-                    entries.append(data.AddPostingEntry(posting, account_name, None))
+                    row_postings = [posting]
+                    external_ref = None
                 elif row.type_ in ("Purchase", "Sale"):
-                    entries.extend(self._units_entries(row, posting, account_name))
+                    row_postings, external_ref = self._units_postings(row, posting, account_name)
                 else:
                     raise csv.InvalidFormat(f"Unhandled transaction {row.type_!r} investengine import")
 
-        postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
+                for i, p in enumerate(row_postings):
+                    if p.key is None:
+                        row_postings[i] = p._replace(key=data.keygen(p, account_name, keys))
+                        if external_ref:
+                            tx_lookup[p.key] = external_ref
+
+                postings.extend(row_postings)
+
+            account_entries = self._create_entries(tx, account_name, [], postings, tx_lookup)
+            entries.extend(account_entries)
+
         total = len(entries)
-        entries = data.dedup_entries(tx, entries)
         self.logger.info("%d new/%d entries", len(entries), total)
         if not entries:
             return utils.ImportStats()
@@ -155,12 +168,12 @@ class Importer(BrowserImporter):
         created = journal.log(
             tx,
             entries,
-            description=f"Import of {self.icfg.module} {self.account}",
+            description=f"Import of {self.icfg.module}",
             source={self.icfg.module: self.icfg.source},
         )
         return utils.ImportStats.postings(postings, created)
 
-    def _units_entries(self, row, posting, account_name):
+    def _units_postings(self, row, posting, account_name):
         # parse full description for units, price, and symbol
         # Purchase of 1861.157640 iShares UK Gilts 0-5yr @ £5.37. External Ref = IO01603235
         m = re.search(r"(Purchase|Sale) of ([0-9.]+) ([^@]+) @ £([0-9.]+)\. External Ref = ([\w]+)", row.description)
@@ -187,4 +200,4 @@ class Importer(BrowserImporter):
             posting._replace(payee=symbol),
             asset,
         ]
-        return [data.AddPostingEntry(posting, account_name, external_ref) for posting in postings]
+        return postings, external_ref
