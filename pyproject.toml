@@ -15,7 +15,7 @@ dependencies = [
     "scikit-learn==1.6.1",
     "textual-dev",
     "textual-serve",
-    "textual",
+    "textual>=6.7.1",
     "tqdm",
     "playwright==1.54.0",
     # Chrome version provided by the playwright-driver.browsers Nix package needs to match the version expected by this:
