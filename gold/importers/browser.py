@@ -43,10 +43,9 @@ class BrowserImporter(BaseImporter):
     async def _run(self, playwright: Playwright, page: Page, tx: db.Transaction, force: bool):
         raise NotImplementedError
 
-    async def get_credentials(self):
+    async def get_credentials(self, mfa=False):
         session = bitwarden.authenticate()
-        email, password = await bitwarden.credentials(session, f"{self.icfg.module} {self.icfg.source}")
-        return email, password
+        return await bitwarden.credentials(session, f"{self.icfg.module} {self.icfg.source}", mfa=mfa)
 
     async def load_cookies(self, context):
         if cookies := self.state.get("cookies"):
