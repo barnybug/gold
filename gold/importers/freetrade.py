@@ -144,7 +144,7 @@ class CSVImporter(csv.Importer):
 
     def _csv_config(self):
         return config.CSV(
-            amount="Total Amount",
+            amount="Total Amount in Account Currency",
             currency="Account Currency",
             date="Timestamp",
             description="Title",
