@@ -148,6 +148,7 @@ class CSVImporter(csv.Importer):
             currency="Account Currency",
             date="Timestamp",
             description="Title",
+            payee="Ticker",
             transaction="Order ID",
         )
 
@@ -164,8 +165,11 @@ class CSVImporter(csv.Importer):
         quantity_col = header.required("Quantity")
 
         type_ = row[type_col]
+        if type_ in ("DIVIDEND", "INTEREST_FROM_CASH"):
+            return [posting]
+
         if type_ != "ORDER":
-            raise ValueError("Type: %s", type_)
+            raise ValueError(f"Type: {type_}")
         symbol = row[ticker_col] if row[ticker_col] else row[isin_col]
         buy_sell = row[buy_sell_col]
         quantity = row[quantity_col]
