@@ -341,13 +341,13 @@ class MainScreen(Screen):
             if table.display:
                 self.display_row()
 
-    def _on_screen_resume(self) -> None:
+    def _on_screen_resume(self, event: events.ScreenResume) -> None:
         # check for data changes
         if self.conn.total_changes > self._changes_refresh:
             self.load_account_tree()
             self.load_data()
             self._changes_refresh = self.conn.total_changes
-        return super()._on_screen_resume()
+        return super()._on_screen_resume(event)
 
     def current_transaction(self):
         table = self.query_one("#postings", JournalTable)
