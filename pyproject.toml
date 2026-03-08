@@ -9,7 +9,7 @@ dependencies = [
     "joblib",
     "openai",
     "pydantic",
-    "python-dateutil==2.8.2",
+    "python-dateutil==2.9.0",
     "requests",
     "rich",
     "scikit-learn==1.6.1",
@@ -31,7 +31,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "pytest==7.2.2",
+    "pytest>=9.0.2",
     "ruff==0.9.6",
 ]
 
