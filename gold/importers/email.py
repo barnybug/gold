@@ -90,15 +90,25 @@ class OpenAIOrderParser:
         },
     }
 
-    def __init__(self) -> None:
-        self.api_key = os.environ["OPENAI_API_KEY"]
+    def __init__(
+        self,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
+    ) -> None:
+        self.base_url = base_url
+        self.api_key = api_key or os.environ["OPENAI_API_KEY"]
+        self.model = model or MODEL
 
     async def call(self, prompt: str):
-        client = openai.AsyncOpenAI()
+        client = openai.AsyncOpenAI(
+            base_url=self.base_url,
+            api_key=self.api_key,
+        )
         for i in range(3, 0, -1):
             try:
                 return await client.beta.chat.completions.parse(
-                    model=MODEL,
+                    model=self.model,
                     messages=[{"role": "user", "content": prompt}],
                     response_format=Order,
                     temperature=0,
@@ -140,6 +150,15 @@ def payee(from_address: str) -> str:
     if "ebay" in from_address:
         return "eBay"
     raise ParseError("sender not recognised")
+
+
+class OpenrouterOrderParser(OpenAIOrderParser):
+    def __init__(self):
+        super().__init__(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=os.environ["OPENROUTER_API_KEY"],
+            model="arcee-ai/trinity-mini:free",
+        )
 
 
 class SimpleOrderParser:
