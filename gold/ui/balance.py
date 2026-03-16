@@ -75,7 +75,7 @@ class PostingEditor(Screen):
                 id="account",
                 classes="two",
                 prompt="Select an account",
-                value=self.account.id if self.account else Select.BLANK,
+                value=self.account.id if self.account else Select.NULL,
             )
             yield Label("Payee")
             yield Input(self.posting.payee, id="payee", classes="two")
