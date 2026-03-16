@@ -185,7 +185,11 @@ def rebuild(
                 if new_log is None:
                     print(f"Dropped {i:05d}: {log.timestamp:%x %X}: {log.description}")
                     continue
-                new_journal.write(new_log, new_tx, commit=False)
+                try:
+                    new_journal.write(new_log, new_tx, commit=False)
+                except Exception:
+                    print(f"Exception on entry {i}:\n{new_log!r}")
+                    raise
             # Optimised commit once
             new_tx.commit()
 
