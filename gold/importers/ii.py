@@ -83,7 +83,7 @@ class Importer(BrowserImporter):
                 break
 
             row = rows[i]
-            title = await row.locator("css=a").get_attribute("title")
+            title = await row.locator("css=a").first.get_attribute("title")
             assert title
             if m := re.search(r"account: (ISA|Trading|SIPP)", title):
                 identifier = m.group(1)
