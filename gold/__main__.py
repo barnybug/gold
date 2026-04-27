@@ -101,8 +101,8 @@ class Commands:
             case "show":
                 ids = expand_ids(args.id, len(journal))
                 for i, log in enumerate(journal):
-                    if i in ids:
-                        print(f"{i:05d}: {log.timestamp}: {log.description}\n{log}")
+                    if not ids or i in ids:
+                        print(f"{i:05d}: {log.timestamp}: {log.description}\n{log!r}")
 
             case _:
                 for i, log in enumerate(journal):
@@ -152,7 +152,7 @@ class Commands:
         journal_rename_parser.add_argument("old")
         journal_rename_parser.add_argument("new")
         journal_show_parser = journal_subparsers.add_parser("show")
-        journal_show_parser.add_argument("id", nargs="+")
+        journal_show_parser.add_argument("id", nargs="*")
         journal_drop_parser = journal_subparsers.add_parser("drop")
         journal_drop_parser.add_argument("id", nargs="+")
 
