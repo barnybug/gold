@@ -172,7 +172,8 @@ class Importer(abc.ABC):
 
         # Confirmations => UpdatePostingEntry
         for posting, new_posting in confirmations:
-            entries.append(self._update_pending_entry(posting, new_posting))
+            entry = self._update_entry(posting, new_posting, pending=False)
+            entries.append(entry)
 
         # Rescinded => DeletePostingEntry
         for posting in rescinded:
@@ -240,9 +241,9 @@ class Importer(abc.ABC):
 
         return new_postings, confirmations, rescinded
 
-    def _update_pending_entry(self, posting: Posting, new_posting: Posting):
-        # Update a pending Posting to confirmed transaction
-        updates: dict[str, Any] = {"pending": False}
+    def _update_entry(self, posting: Posting, new_posting: Posting, pending: bool):
+        # Update a Posting
+        updates: dict[str, Any] = {"pending": pending}
         if posting.key != new_posting.key:
             updates["key"] = new_posting.key
         if posting.payee != new_posting.payee:

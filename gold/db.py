@@ -25,7 +25,11 @@ class MissingRecord(Exception):
     pass
 
 
-class DuplicateKeyError(Exception):
+class DBError(Exception):
+    pass
+
+
+class DuplicateKeyError(DBError):
     pass
 
 
@@ -235,7 +239,11 @@ class Transaction:
             return
         cls = type(objects[0])
         sql = _insert_sql(cls, or_ignore=or_ignore)
-        self.cu.executemany(sql, [obj for obj in objects])
+        try:
+            parameters = [obj for obj in objects]
+            self.cu.executemany(sql, parameters)
+        except sqlite3.IntegrityError as ex:
+            raise DBError(sql, f"{len(parameters)} placeholders", *ex.args) from ex
 
     def update(self, obj, fields=None):
         cls = type(obj)
