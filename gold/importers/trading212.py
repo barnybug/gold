@@ -207,7 +207,7 @@ class CSVImporter(csv.Importer):
         amount = posting.amount
         units = Decimal(row[units_col])
 
-        if action in ("Market buy", "Transfer in"):
+        if action in ("Market buy", "Limit buy", "Transfer in"):
             amount = -amount
         else:
             units = -units
