@@ -83,7 +83,7 @@ class UpdateTransactionEntry(NamedTuple):
     def apply(self, tx: db.Transaction, tx_lookup: dict):
         posting = tx.query(models.Posting).first(key=self.key)
         if not posting:
-            raise ValueError("Missing posting referenced in transaction")
+            raise ValueError(f"Missing posting {self.key!r} referenced in transaction")
 
         transaction_id = tx_lookup.get(self.transaction)
         if transaction_id is None:
