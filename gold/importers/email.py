@@ -20,7 +20,7 @@ from ..importers import Importer as BaseImporter
 from ..plugins import ml
 from . import html
 
-MODEL = "gpt-4.1-mini"
+MODEL = "gpt-5.6-luna"
 
 
 def decimal_fixup(f: float) -> Decimal:
@@ -111,7 +111,6 @@ class OpenAIOrderParser:
                     model=self.model,
                     messages=[{"role": "user", "content": prompt}],
                     response_format=Order,
-                    temperature=0,
                 )
             except openai.RateLimitError:
                 if i == 1:
