@@ -159,7 +159,7 @@ class CSVImporter(csv.Importer):
         return config.CSV(
             amount="total",
             currency="currency (total)",
-            date="time",
+            date="time (utc)",
             description="action",
             key="id",
             transaction="id",
