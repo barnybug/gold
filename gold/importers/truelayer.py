@@ -249,7 +249,7 @@ class Importer(BaseImporter):
         return {"Authorization": f"Bearer {token}"}
 
     async def _update_accounts(self) -> None:
-        types = set(self.state) & set(["accounts", "cards"])
+        types = set(self.state) & {"accounts", "cards"}
         if not types:
             types = ("accounts", "cards")
 
@@ -281,8 +281,7 @@ class Importer(BaseImporter):
         # After the initial setup window, you can only request last 89 days transactions.
         now = time.time()
         cutoff = now - self.CUTOFF
-        if account["from"] < cutoff:
-            account["from"] = cutoff
+        account["from"] = min(account["from"], cutoff)
         return {
             "from": format_iso_datetime(account["from"]),
             "to": format_iso_datetime(now),
