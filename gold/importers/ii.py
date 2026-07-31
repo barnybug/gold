@@ -61,7 +61,7 @@ class Importer(BrowserImporter):
 
         if "mfa-sms-challenge" in page.url:
             self.logger.info("You need to provide MFA SMS code")
-            await page.get_by_label("Remember this device for 30 days").click(force=True)
+            # await page.get_by_label("Remember this device for 30 days").click(force=True)
             # code = input("Enter the 6-digit code: ")
             # self.logger.debug("Entering code")
             # await page.get_by_label("Enter the 6-digit code").fill(code)
@@ -83,7 +83,7 @@ class Importer(BrowserImporter):
                 break
 
             row = rows[i]
-            title = await row.locator("css=a").first.get_attribute("title")
+            title = await row.locator("css=a").first.get_attribute("aria-label")
             assert title
             if m := re.search(r"account: (ISA|Trading|SIPP)", title):
                 identifier = m.group(1)
