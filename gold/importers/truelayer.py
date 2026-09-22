@@ -275,13 +275,13 @@ class Importer(BaseImporter):
 
         self._save_state()
 
-    CUTOFF = 86400 * 89
+    CUTOFF = 86400 * 14  # 14 days should be enough.
 
     def _time_range_params(self, account: dict[str, Any]):
         # After the initial setup window, you can only request last 89 days transactions.
         now = time.time()
         cutoff = now - self.CUTOFF
-        account["from"] = min(account["from"], cutoff)
+        account["from"] = max(account["from"], cutoff)
         return {
             "from": format_iso_datetime(account["from"]),
             "to": format_iso_datetime(now),
