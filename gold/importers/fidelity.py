@@ -28,7 +28,7 @@ class Importer(BrowserImporter):
         except TimeoutError:
             pass
 
-        log_in = page.get_by_role("tab", name="Log in", exact=True).locator("visible=true")
+        log_in = page.get_by_text("Log in").locator("visible=true")
         back_to_accounts = page.get_by_label("Back to account summary").locator("visible=true")
 
         await expect(log_in.or_(back_to_accounts).first).to_be_visible()
