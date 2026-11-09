@@ -315,6 +315,8 @@ class Importer(BaseImporter):
         transactions = [t for t in transactions if t.timestamp >= datetime.datetime.utcfromtimestamp(account["from"])]
         if len(transactions) != count:
             self.logger.debug("Filtered %d transactions", count - len(transactions))
+        for transaction in transactions:
+            self.logger.debug(str(transaction))
 
         postings = [self.transaction_to_posting(trn) for trn in transactions]
         for posting, trn in zip(postings, transactions, strict=False):
