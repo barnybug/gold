@@ -143,6 +143,12 @@ class Plugin:
         if accounts == [posting.account_id]:
             # Don't predict circular transactions
             return
+
+        external_accounts = set(account.id for account in tx.query(models.Account).filter_by(external=True))
+        if set(accounts) & external_accounts:
+            # Don't predict entries for externally synced accounts
+            return
+
         postings = []
         for account_id in accounts:
             p = models.Posting(

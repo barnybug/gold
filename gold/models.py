@@ -9,6 +9,7 @@ class Account(NamedTuple):
     name: str
     opened: datetime | None = None
     closed: datetime | None = None
+    external: bool = False
 
     @property
     def abbr(self):

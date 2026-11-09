@@ -347,7 +347,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     name TEXT,
     opened timestamp NULL,
-    closed timestamp NULL
+    closed timestamp NULL,
+    external BOOLEAN
 );
 CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY
