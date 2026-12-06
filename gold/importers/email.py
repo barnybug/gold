@@ -64,31 +64,15 @@ class Model(ml.BaseModel):
         return int(y[0])
 
 
-def fix_object(obj):
-    # Fixes for limited schema support with openai strict output
-    obj["additionalProperties"] = False
-    for prop in obj["properties"].values():
-        prop.pop("format", None)
+class LLMOrderParser:
+    """Base for order parsers using an OpenAI-compatible chat completions API.
 
+    Subclasses set `base_url`, `api_key_env` and `model`.
+    """
 
-def order_schema():
-    schema = Order.model_json_schema()
-    fix_object(schema)
-    for value in schema["$defs"].values():
-        fix_object(value)
-    return schema
-
-
-class OpenAIOrderParser:
-    tool = {
-        "type": "function",
-        "function": {
-            "name": "order_extract",
-            "description": "Extracts order information from emails",
-            "parameters": order_schema(),
-            "strict": True,
-        },
-    }
+    base_url: str | None = None
+    api_key_env: str
+    model: str
 
     def __init__(
         self,
@@ -96,9 +80,9 @@ class OpenAIOrderParser:
         api_key: str | None = None,
         model: str | None = None,
     ) -> None:
-        self.base_url = base_url
-        self.api_key = api_key or os.environ["OPENAI_API_KEY"]
-        self.model = model or MODEL
+        self.base_url = base_url or self.base_url
+        self.api_key = api_key or os.environ[self.api_key_env]
+        self.model = model or self.model
 
     async def call(self, prompt: str):
         client = openai.AsyncOpenAI(
@@ -151,13 +135,15 @@ def payee(from_address: str) -> str:
     raise ParseError("sender not recognised")
 
 
-class OpenrouterOrderParser(OpenAIOrderParser):
-    def __init__(self):
-        super().__init__(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=os.environ["OPENROUTER_API_KEY"],
-            model="arcee-ai/trinity-mini:free",
-        )
+class OpenAIOrderParser(LLMOrderParser):
+    api_key_env = "OPENAI_API_KEY"
+    model = MODEL
+
+
+class OpenrouterOrderParser(LLMOrderParser):
+    base_url = "https://openrouter.ai/api/v1"
+    api_key_env = "OPENROUTER_API_KEY"
+    model = "arcee-ai/trinity-mini:free"
 
 
 class SimpleOrderParser:
