@@ -523,15 +523,11 @@ logs_screen = logs.LogsScreen()
 
 
 def configure_logging():
-    textual_handler = TextualHandler()
-    logging.basicConfig(
-        datefmt="[%X]",
+    utils.configure_logging(
+        logging.DEBUG,
+        [TextualHandler(), logs_screen],
         format="[blue]%(name)s[/] %(message)s",
-        level=logging.DEBUG,
-        handlers=[textual_handler, logs_screen],
     )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 gold_theme = Theme(
