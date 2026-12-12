@@ -14,7 +14,7 @@ from rich import print
 from rich.logging import RichHandler
 from textual_serve.server import Server
 
-from . import checks, config, data, db
+from . import checks, config, data, db, utils
 from .ui.app import GoldApp
 
 
@@ -223,18 +223,10 @@ def backup_and_replace(old: Path, new: Path):
 
 
 def configure_logging(args):
-    level = getattr(logging, args.log_level)
     venv = Path.cwd() / ".venv"
     handler = RichHandler(rich_tracebacks=True, tracebacks_suppress=[str(venv)])
-    logging.basicConfig(
-        level=level,
-        datefmt="[%X]",
-        format="%(message)s",
-        handlers=[handler],
-    )
-    logging.root.setLevel(level)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    level = getattr(logging, args.log_level)
+    utils.configure_logging(level, [handler])
 
 
 def main():

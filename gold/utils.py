@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
@@ -9,6 +10,16 @@ from typing import Optional
 from textual.validation import ValidationResult, Validator
 
 from . import db, models
+
+
+QUIET_LOGGERS = ("httpx", "httpcore", "asyncio")
+
+
+def configure_logging(level: int, handlers: list[logging.Handler], format: str = "%(message)s"):
+    logging.basicConfig(level=level, datefmt="[%X]", format=format, handlers=handlers)
+    logging.root.setLevel(level)
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def utcnow():
