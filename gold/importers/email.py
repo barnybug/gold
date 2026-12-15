@@ -293,14 +293,17 @@ class Importer(BaseImporter):
             self._save_state(refreshed=True)
             return None
 
+        processed_keys: list[int] = []
         with conn.begin() as tx:
-            stats = await self.process(tx, Path(path))
+            stats = await self.process(tx, path, processed_keys)
+        # Only archive once the transaction has committed successfully
+        self.archive(path, processed_keys)
         total_stats = stats
         self.logger.info(str(stats))
         self._save_state(refreshed=True)
         return total_stats
 
-    async def process(self, tx: db.Transaction, path: Path):
+    async def process(self, tx: db.Transaction, path: Path, processed_keys: list[int]):
         journal = data.Journal.open(self.cfg)
         entries = []
         model_path = self.cfg.data / "email-classifier.pickle"
@@ -314,8 +317,9 @@ class Importer(BaseImporter):
             self.logger.info("predicted: %s for %s", account.name, posting)
             return account.name
 
-        async for order in self.get_orders(path):
+        async for key, order in self.get_orders(path):
             entries.extend(to_entries(order, predict_account))
+            processed_keys.append(key)
 
         entries = data.dedup_entries(tx, entries)
         if not entries:
@@ -331,7 +335,6 @@ class Importer(BaseImporter):
 
     async def get_orders(self, path: Path):
         mbox = mailbox.mbox(path)
-        processed_keys = []
         # parser = SimpleOrderParser()
         parser = OpenAIOrderParser()
         for key, message in mbox.iteritems():
@@ -361,25 +364,30 @@ class Importer(BaseImporter):
                 order = parser.parse(date, message["From"], text)
                 if asyncio.iscoroutine(order):
                     order = await order
-                processed_keys.append(key)
-                yield order
+                yield key, order
             except ParseError as ex:
                 self.logger.exception("Failed to parse: %r (%s)", subject, ex)
 
-        # archive messages
-        if processed_keys and self.icfg.archive and self.icfg.account:
-            name = f"{datetime.datetime.now():%Y}.mbox"
-            archive_path = self.cfg.documents / self.icfg.account.replace(":", "/") / name
-            archive_path.parent.mkdir(parents=True, exist_ok=True)
-            archive = mailbox.mbox(archive_path, create=True)
+        mbox.close()
+
+    def archive(self, path: Path, processed_keys: list[int]):
+        if not (processed_keys and self.icfg.archive and self.icfg.account):
+            return
+        name = f"{datetime.datetime.now():%Y}.mbox"
+        archive_path = self.cfg.documents / self.icfg.account.replace(":", "/") / name
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        mbox = mailbox.mbox(path)
+        archive = mailbox.mbox(archive_path, create=True)
+        try:
             for key in processed_keys:
                 archive.add(mbox[key])
                 mbox.remove(key)
-
+            archive.flush()
+            mbox.flush()
+        finally:
             archive.close()
-            self.logger.info("Archived %d messages -> %s", len(processed_keys), archive_path)
-
-        mbox.close()
+            mbox.close()
+        self.logger.info("Archived %d messages -> %s", len(processed_keys), archive_path)
 
 
 def to_entries(order: Order, predict_account) -> list[data.AddPostingEntry]:
