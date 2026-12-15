@@ -28,7 +28,7 @@ from textual.widgets import (
 from textual.widgets._tree import TreeNode
 from textual.widgets.tree import TreeNode
 
-from .. import config, data, db, importers, models, plugins, utils
+from .. import balancing, config, data, db, importers, models, plugins, utils
 from ..utils import Position
 from . import dialog, logs
 from .accounts import AccountsScreen
@@ -565,8 +565,8 @@ class GoldApp(App):
             imported_account_ids = [
                 tx.query(models.Account).lookup(name=name).id for name in self.importers.imported_accounts
             ]
-        loaded_plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins, imported_account_ids)
-        self.install_screen(BalanceScreen(self.cfg, self.conn, loaded_plugins), "balance")
+        self.plugins = plugins.load_plugins(self.cfg, self.cfg.balance.plugins, imported_account_ids)
+        self.install_screen(BalanceScreen(self.cfg, self.conn, self.plugins), "balance")
         self.install_screen(AccountsScreen(self.cfg, self.conn), "accounts")
         self.install_screen(logs_screen, "logs")
         self.install_screen(ImportsScreen(self.importers, self.conn), "imports")
@@ -601,7 +601,23 @@ class GoldApp(App):
                 logging.exception("Failed to checking")
                 failures += 1
 
-        self.sub_title = f"{stats} {f'({failures} failures)' if failures else ''}"
+        auto_balanced = self.auto_balance()
+        self.sub_title = (
+            f"{stats}"
+            + (f", {auto_balanced} auto-balanced" if auto_balanced else "")
+            + (f" ({failures} failures)" if failures else "")
+        )
+
+    def auto_balance(self) -> int:
+        # Leave the transaction under review on the balance screen to the user
+        reviewing = {p.id for p in self.get_screen("balance").postings}
+        journal = data.Journal.open(self.cfg)
+        try:
+            with self.conn.begin() as tx:
+                return balancing.auto_balance(tx, journal, self.plugins, exclude=reviewing)
+        except Exception:
+            logging.exception("Auto-balance failed")
+            return 0
 
     async def action_quit(self) -> None:
         if isinstance(self.screen, MainScreen):

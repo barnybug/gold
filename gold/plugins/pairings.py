@@ -1,10 +1,12 @@
 import itertools
+from collections.abc import Iterable
 from datetime import timedelta
 
 from .. import config
 from .. import db
 from .. import models
 from .. import utils
+from . import BasePlugin
 
 
 def transaction(query):
@@ -13,7 +15,7 @@ def transaction(query):
         yield list(group)
 
 
-class Plugin:
+class Plugin(BasePlugin):
     WINDOW = 14  # days
     LIMIT = 5
 
@@ -47,6 +49,5 @@ class Plugin:
         return []
 
 
-def create(cfg: config.Config):
-    plugin = Plugin()
-    return plugin
+def create(cfg: config.Config, imported_account_ids: Iterable[int]) -> Plugin:
+    return Plugin(cfg, imported_account_ids)
