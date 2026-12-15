@@ -1,8 +1,10 @@
 from datetime import datetime
 from decimal import Decimal
 
-from gold import config, data, utils
-from gold.importers.truelayer import make_transaction, Source
+import pytest
+
+from gold import config, data
+from gold.importers.truelayer import Importer, make_transaction
 
 from helpers import sample_posting
 
@@ -201,12 +203,16 @@ def test_amex4():
     assert t.payee == "Amazon"
 
 
-cfg = config.Config([], {"client_id": "", "client_secret": ""})
-source = Source(cfg, "key")
 
 
-def test_dedup_empty():
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([], [], [])
+@pytest.fixture
+def importer(tmp_path):
+    cfg = config.Config(importers=[], truelayer={"client_id": "", "client_secret": ""}, data=tmp_path)
+    return Importer(cfg, config.Importer(module="truelayer", source="key"))
+
+
+def test_dedup_empty(importer):
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([], [], [])
     assert not new_transactions
     assert not confirmations
     assert not rescinded
@@ -228,58 +234,62 @@ def sample_transaction(**kwargs):
     return make_transaction(row)
 
 
-def test_dedup_simple():
-    t1 = sample_transaction(provider_transaction_id="tx_0")
-    t2 = sample_transaction(provider_transaction_id="tx_1")
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([t1], [t2], [])
+def to_posting(importer, transaction):
+    return importer.transaction_to_posting(transaction)
+
+
+def test_dedup_simple(importer):
+    t1 = to_posting(importer, sample_transaction(provider_transaction_id="tx_0"))
+    t2 = to_posting(importer, sample_transaction(provider_transaction_id="tx_1"))
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([t1], [t2], [])
     assert new_transactions == [t1, t2]
     assert not confirmations
     assert not rescinded
 
 
-def test_dedup_rescinded():
+def test_dedup_rescinded(importer):
     m1 = sample_posting(1)
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([], [], [m1])
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([], [], [m1])
     assert not new_transactions
     assert not confirmations
     assert rescinded == [m1]
 
 
-def test_dedup_confirmed():
-    t1 = sample_transaction(provider_transaction_id="tx_0")
+def test_dedup_confirmed(importer):
+    t1 = to_posting(importer, sample_transaction(provider_transaction_id="tx_0"))
     m1 = sample_posting(1, key=data.hash_key("tx_0"))
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([], [t1], [m1])
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([], [t1], [m1])
     assert not new_transactions
     assert len(confirmations) == 1
     assert not rescinded
 
 
-def test_dedup_confirmed_loose():
+def test_dedup_confirmed_loose(importer):
     # Amex and others don't maintain a consistent identifier, so need to match on date+amount.
-    t1 = sample_transaction(provider_transaction_id="tx_0")
+    t1 = to_posting(importer, sample_transaction(provider_transaction_id="tx_0"))
     m1 = sample_posting(1, timestamp=datetime(2023, 4, 7, 8, 37, 8), amount=Decimal("-100.00"))
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([], [t1], [m1])
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([], [t1], [m1])
     assert not new_transactions
     assert len(confirmations) == 1
     assert not rescinded
 
 
-def test_dedup_confirmed_loose_5d():
+def test_dedup_confirmed_loose_5d(importer):
     # TSB the transaction date of pending can shift forward by 5 days when confirmed, so
     # allow up to 5 days for confirmation (3 days + 2 weekend).
-    t1 = sample_transaction(provider_transaction_id="tx_0")
+    t1 = to_posting(importer, sample_transaction(provider_transaction_id="tx_0"))
     m1 = sample_posting(1, timestamp=datetime(2023, 4, 2, 0, 0), amount=Decimal("-100.00"))
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([], [t1], [m1])
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([], [t1], [m1])
     assert not new_transactions
     assert len(confirmations) == 1
     assert not rescinded
 
 
-def test_dedup_confirmed_loose_back_1d():
+def test_dedup_confirmed_loose_back_1d(importer):
     # Amex the transaction date of pending can shift backward when confirmed (!)
-    t1 = sample_transaction(provider_transaction_id="tx_0")
+    t1 = to_posting(importer, sample_transaction(provider_transaction_id="tx_0"))
     m1 = sample_posting(1, timestamp=datetime(2023, 4, 8, 0, 0, 0), amount=Decimal("-100.00"))
-    new_transactions, confirmations, rescinded = source.deduplicate_logic([], [t1], [m1])
+    new_transactions, confirmations, rescinded = importer._deduplicate_logic([], [t1], [m1])
     assert not new_transactions
     assert len(confirmations) == 1
     assert not rescinded
