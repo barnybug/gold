@@ -22,6 +22,7 @@ from textual.widgets import (
 )
 
 from .. import config, data, db, models, plugins, utils
+from ..balancing import apply_postings_changes, pending_transactions
 from .postings import BalancingTable
 
 
@@ -301,71 +302,6 @@ class TransactionScreen(Screen):
         self.app.pop_screen()
 
 
-def apply_postings_changes(
-    tx: db.Transaction,
-    journal: data.Journal,
-    old: list[models.Posting],
-    new: list[models.Posting],
-):
-    entries = []
-    new_ids = {p.id for p in new}
-    transaction_ids = {p.transaction_id for p in new}
-
-    if len(transaction_ids) > 1:
-        # Not a single transaction
-        # - creating new postings onto an existing transaction (not pairing)
-        # - merging two transctions
-        for p in new:
-            if p.transaction_id:
-                entries.append(data.UpdateTransactionEntry(p.key, "yes"))
-
-    for posting in new:
-        if posting.id is None:
-            # create
-            account = tx.query(models.Account).one(id=posting.account_id)
-            posting = posting._replace(key=data.unique_key())
-            entries.append(data.AddPostingEntry(posting, account.name, "yes"))
-        else:
-            old_posting = next(p for p in old if p.id == posting.id)
-            if old_posting != posting:
-                updates = {posting._fields[i]: posting[i] for i in range(len(posting)) if old_posting[i] != posting[i]}
-                if "account_id" in updates:
-                    account_id = updates.pop("account_id")
-                    account = tx.query(models.Account).one(id=account_id)
-                    updates["account"] = account.name
-                entries.append(data.UpdatePostingEntry(posting.key, updates))
-
-            if posting.transaction_id is None:
-                # adding existing onto a transaction
-                entries.append(data.UpdateTransactionEntry(posting.key, "yes"))
-
-    # removals from transaction
-    for posting in old:
-        if posting.id is not None and posting.id not in new_ids:
-            entries.append(data.DeletePostingEntry(posting.key))
-
-    if not entries:
-        return False
-
-    if any(transaction_ids):
-        action = "Edit"
-    else:
-        action = "Pair" if all(new_ids) else "Balancing" if any(new_ids) else "New"
-    description = (
-        action
-        + " "
-        + ", ".join(f"{p.description!r} {p.currency} {p.amount}" for p in new[:3])
-        + ("…" if len(new) > 3 else "")
-    )
-    journal.log(
-        tx,
-        entries,
-        description=description,
-        source={"manual": "balancing"},
-    )
-    return True
-
-
 class BalanceScreen(TransactionScreen):
     BINDINGS = [
         ("s", "skip", "Skip"),
@@ -393,25 +329,8 @@ class BalanceScreen(TransactionScreen):
 
     def suggest_proposals(self):
         with self.conn.begin() as tx:
-            pending: list[list[models.Posting]] = []
-            # unbalanced transactions
-            for p in list(
-                tx.query(models.Posting)
-                .filter(db.ne("transaction_id", None))
-                .group_by("transaction_id")
-                .having("CAST(SUM(cost_amount) AS INT) != 0")
-                .order_by("timestamp")
-            ):
-                transaction = list(tx.query(models.Posting).filter_by(transaction_id=p.transaction_id))
-                if any(p.id in self.skipped for p in transaction):
-                    continue
-                pending.append(transaction)
-
-            # lone postings without transactions
-            pending += [
-                [p]
-                for p in tx.query(models.Posting).filter_by(transaction_id=None).order_by("timestamp")
-                if p.id not in self.skipped
+            pending = [
+                postings for postings in pending_transactions(tx) if not any(p.id in self.skipped for p in postings)
             ]
 
             self.app.sub_title = f"{len(pending)} pending"
@@ -427,7 +346,7 @@ class BalanceScreen(TransactionScreen):
 
             # Suggestions
             for plugin in self.plugins:
-                name = plugin.__module__
+                name = plugin.name
                 for prediction in plugin.predict(tx, postings, pending[1:]):
                     # key by value and accounts only (not date/description)
                     key = tuple(sorted((p.account_id, p.amount) for p in prediction))

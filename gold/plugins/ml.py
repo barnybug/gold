@@ -1,6 +1,7 @@
 import itertools
 import logging
 from datetime import datetime, timedelta
+from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 
 from .. import config, db, models
+from . import BasePlugin
 
 logger = logging.getLogger("plugins.ml")
 
@@ -115,11 +117,9 @@ class Model(BaseModel):
         return [int(account_id) for account_id in y[0].split(" ")]
 
 
-class Plugin:
-    imported_account_ids = []
-
-    def __init__(self, cfg: config.Config):
-        self.cfg = cfg
+class Plugin(BasePlugin):
+    def __init__(self, cfg: config.Config, imported_account_ids: Iterable[int] = ()):
+        super().__init__(cfg, imported_account_ids)
         self.model = None
 
     def predict(
@@ -168,6 +168,5 @@ class Plugin:
         yield postings
 
 
-def create(cfg: config.Config):
-    plugin = Plugin(cfg)
-    return plugin
+def create(cfg: config.Config, imported_account_ids: Iterable[int]) -> Plugin:
+    return Plugin(cfg, imported_account_ids)
