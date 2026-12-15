@@ -1,4 +1,5 @@
 import hashlib
+import os
 import pickle
 import uuid
 from dataclasses import dataclass
@@ -199,17 +200,38 @@ class Journal:
         return self.write(log, tx)
 
     def write(self, log: Log, tx: db.Transaction | None = None, commit: bool = True) -> int:
-        rows = None
-        # Commit to database, then append to journal
-        if tx:
-            rows = log.apply(tx)
-            if commit:
-                tx.commit()
+        """Apply log to the database and append it to the journal.
 
-        with self.path.open("ab+") as journal:
-            pickle.dump(log, journal, protocol=pickle.HIGHEST_PROTOCOL)
+        With commit, the database and journal are kept consistent: the journal is
+        appended before committing, and if applying, appending or committing fails
+        the database changes are rolled back and the journal is truncated back.
+        Otherwise uncommitted rows would linger on the (shared) connection and be
+        committed later by an unrelated commit, leaving postings not in the journal.
+        """
+        rows = None
+        size = self.path.stat().st_size if self.path.exists() else 0
+        try:
+            if tx:
+                rows = log.apply(tx)
+            with self.path.open("ab") as journal:
+                pickle.dump(log, journal, protocol=pickle.HIGHEST_PROTOCOL)
+                if commit:
+                    journal.flush()
+                    os.fsync(journal.fileno())
+            if tx and commit:
+                tx.commit()
+        except BaseException:
+            if tx and commit:
+                tx.rollback()
+            self._truncate(size)
+            raise
 
         return rows or 0
+
+    def _truncate(self, size: int):
+        if self.path.exists() and self.path.stat().st_size > size:
+            with self.path.open("r+b") as journal:
+                journal.truncate(size)
 
     def __iter__(self):
         with self.path.open("rb") as journal:

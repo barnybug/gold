@@ -272,12 +272,19 @@ class Transaction:
     def commit(self):
         self.cu.connection.commit()
 
+    def rollback(self):
+        self.cu.connection.rollback()
+
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_value, exc_traceback):
         if exc_type is None:
             self.commit()
+        else:
+            # Never leave uncommitted changes on the connection: it is shared, so
+            # they would be committed by the next unrelated commit.
+            self.rollback()
 
 
 def __init__(self, conn: sqlite3.Connection):
