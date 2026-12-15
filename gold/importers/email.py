@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import email
+import hashlib
 import logging
 import mailbox
 import os
@@ -318,7 +319,8 @@ class Importer(BaseImporter):
             return account.name
 
         async for key, order in self.get_orders(path):
-            entries.extend(to_entries(order, predict_account))
+            if order is not None:
+                entries.extend(to_entries(order, predict_account))
             processed_keys.append(key)
 
         entries = data.dedup_entries(tx, entries)
@@ -334,13 +336,29 @@ class Importer(BaseImporter):
         return utils.ImportStats.postings([e.posting for e in entries], created)
 
     async def get_orders(self, path: Path):
+        """Yield (key, order) for each parsed email in the mbox.
+
+        Identical duplicate emails are not parsed again: they yield (key, None) if
+        the original parsed, so they are archived along with it, and are otherwise
+        left in the mbox like the original.
+        """
         mbox = mailbox.mbox(path)
         # parser = SimpleOrderParser()
         parser = OpenAIOrderParser()
+        parsed_by_digest: dict[bytes, bool] = {}
         for key, message in mbox.iteritems():
             subject = message["Subject"]
             if subject.startswith("="):  # Handle jibberish encoded headers
                 subject = email.header.decode_header(subject)[0][0].decode("utf-8")
+
+            digest = hashlib.sha256(message.as_bytes()).digest()
+            if digest in parsed_by_digest:
+                self.logger.info("Skipping duplicate email: %s", subject)
+                if parsed_by_digest[digest]:
+                    yield key, None
+                continue
+            parsed_by_digest[digest] = False
+
             self.logger.info("Processing email: %s", subject)
 
             text_by_type = {}
@@ -364,6 +382,7 @@ class Importer(BaseImporter):
                 order = parser.parse(date, message["From"], text)
                 if asyncio.iscoroutine(order):
                     order = await order
+                parsed_by_digest[digest] = True
                 yield key, order
             except ParseError as ex:
                 self.logger.exception("Failed to parse: %r (%s)", subject, ex)
