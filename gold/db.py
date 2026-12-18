@@ -389,6 +389,7 @@ CREATE TABLE IF NOT EXISTS assertions (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings (key);
+CREATE INDEX IF NOT EXISTS postings_transaction_id ON postings (transaction_id);
 CREATE VIEW IF NOT EXISTS pa AS
   SELECT p.id, p.timestamp, p.payee, p.description, p.amount, p.currency, p.cost_amount, p.cost_currency,
   p.transaction_id, a.name as account_name
