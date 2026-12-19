@@ -343,7 +343,13 @@ def clear(path: Path):
 def connect(path: Path) -> Connection:
     path.mkdir(parents=True, exist_ok=True)
     db_path = path / "gold.db"
-    conn = sqlite3.connect(db_path, detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES)
+    # Several processes may share the database (e.g. a `gold web` session per browser tab),
+    # so wait for another's write lock rather than failing with "database is locked".
+    conn = sqlite3.connect(
+        db_path,
+        timeout=30,
+        detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,
+    )
     return Connection(conn)
 
 
