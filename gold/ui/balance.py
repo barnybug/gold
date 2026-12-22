@@ -232,6 +232,8 @@ class TransactionScreen(Screen):
 
     def action_edit_only(self):
         table = self.query_one(BalancingTable)
+        if not table.postings:
+            return
         posting = table.postings[table.cursor_row]
         editor = PostingEditor(self.conn, posting)
         self.app.push_screen(editor)
@@ -239,6 +241,8 @@ class TransactionScreen(Screen):
 
     def action_balance(self):
         table = self.query_one(BalancingTable)
+        if len(table.postings) < 2:  # nothing to balance against
+            return
         posting = table.postings[table.cursor_row]
         postings = table.postings[:]
         total = sum(p.amount for i, p in enumerate(table.postings) if i != table.cursor_row)
@@ -316,6 +320,7 @@ class BalanceScreen(TransactionScreen):
         self.logger = logging.getLogger("balance")
         self.skipped = set()
         self.finished = False
+        self.proposals = []
         self.plugins = plugins
         super().__init__(cfg, conn)
 
@@ -323,9 +328,11 @@ class BalanceScreen(TransactionScreen):
         yield Button("[u]O[/u]K", id="ok", variant="success")
         yield Button("[u]S[/u]kip", id="skip", variant="warning")
 
-    def on_mount(self):
-        self.proposals = []
-        self.next_proposal()
+    def on_screen_resume(self):
+        # The screen is reused, so look for pending postings each time it is opened,
+        # unless still part way through reviewing some
+        if not self.postings:
+            self.next_proposal()
 
     def suggest_proposals(self):
         with self.conn.begin() as tx:
