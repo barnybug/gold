@@ -1,9 +1,12 @@
-from datetime import datetime
+import asyncio
+import time
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import httpx
 import pytest
 
-from gold import config, data
+from gold import checks, config, data, models, utils
 from gold.importers.truelayer import Importer, make_transaction
 
 from helpers import sample_posting
@@ -293,3 +296,77 @@ def test_dedup_confirmed_loose_back_1d(importer):
     assert not new_transactions
     assert len(confirmations) == 1
     assert not rescinded
+
+
+def exchange_row(amount: float, currency: str) -> dict:
+    return {
+        "timestamp": "2023-04-07T08:37:08.845Z",
+        "description": "Exchange",
+        "transaction_type": "CREDIT" if amount > 0 else "DEBIT",
+        "transaction_category": "TRANSFER",
+        "transaction_classification": [],
+        "amount": amount,
+        "currency": currency,
+        "transaction_id": currency,
+        "provider_transaction_id": "tx_0",
+        "meta": {"provider_category": "EXCHANGE"},
+    }
+
+
+def run_exchange(importer, tmp_db, monkeypatch, rows: dict[str, dict]) -> list[models.Posting]:
+    """Run an import with a transaction for each account name"""
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            name = url.split("/")[-2]
+            return httpx.Response(200, json={"results": [] if url.endswith("/pending") else [rows[name]]})
+
+    async def token():
+        return "token"
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setattr(importer.oauth_manager, "get_access_token", token)
+    monkeypatch.setattr(utils, "assertion_due", lambda *args: False)
+    monkeypatch.setattr(importer, "_time_range_params", lambda account: {})
+    importer.icfg.accounts = {name: f"Assets:{name}" for name in rows}
+    importer.state["accounts"] = {name: {"name": name, "liability": False, "from": 0} for name in rows}
+    with tmp_db.begin() as tx:
+        asyncio.run(importer._run(tx, force=False))
+        assert checks.integrity(tx)
+        return list(tx.query(models.Posting).order_by("currency"))
+
+
+@pytest.mark.parametrize("order", [("GBP", "EUR"), ("EUR", "GBP")])
+def test_exchange_paired(importer, tmp_db, monkeypatch, order):
+    rows = {"GBP": exchange_row(-100.0, "GBP"), "EUR": exchange_row(115.0, "EUR")}
+    eur, gbp = run_exchange(importer, tmp_db, monkeypatch, {name: rows[name] for name in order})
+    assert eur.transaction_id is not None
+    assert eur.transaction_id == gbp.transaction_id
+    assert (eur.amount, eur.cost_amount, eur.cost_currency) == (Decimal("115"), Decimal("100"), "GBP")
+    assert (gbp.amount, gbp.cost_amount, gbp.cost_currency) == (Decimal("-100"), Decimal("-100"), "GBP")
+
+
+def test_exchange_single_side_left_unpaired(importer, tmp_db, monkeypatch):
+    (gbp,) = run_exchange(importer, tmp_db, monkeypatch, {"GBP": exchange_row(-100.0, "GBP")})
+    assert gbp.transaction_id is None
+
+
+@pytest.mark.parametrize("hours, due", [(7.9, False), (8.1, True)])
+def test_refresh_due(importer, monkeypatch, hours, due):
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        importer.state["last_refresh"] = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=hours)
+        assert importer.refresh_due() is due
+    finally:
+        monkeypatch.undo()
+        time.tzset()

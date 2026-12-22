@@ -167,6 +167,7 @@ class Importer(BaseImporter):
         for typ in types:
             for account_id, cfg in self.state[typ].items():
                 entries += await self._process_account(tx, account_id, cfg, typ)
+        entries = self._pair_exchanges(entries)
 
         self._save_state(refreshed=True)
 
@@ -182,6 +183,37 @@ class Importer(BaseImporter):
         )
         postings = [e.posting for e in entries if isinstance(e, data.AddPostingEntry)]
         return utils.ImportStats.postings(postings, created)
+
+    def _pair_exchanges(self, entries: list) -> list:
+        """Balance the two sides of each currency exchange, by costing one in the currency of the other.
+
+        A side without its counterpart in this import is left as a lone posting, to be balanced later.
+        """
+        sides = defaultdict(list)
+        for i, entry in enumerate(entries):
+            if isinstance(entry, data.AddPostingEntry) and entry.transaction:
+                sides[entry.transaction].append(i)
+
+        entries = list(entries)
+        for indexes in sides.values():
+            postings = [entries[i].posting for i in indexes]
+            if (
+                len(postings) != 2
+                or postings[0].currency == postings[1].currency
+                or postings[0].amount.is_signed() == postings[1].amount.is_signed()
+            ):
+                for i in indexes:
+                    entries[i] = entries[i]._replace(transaction=None)
+                continue
+
+            # Cost in the default currency when it is one of the sides
+            base, other = indexes
+            if entries[other].posting.currency == self.cfg.default_currency:
+                base, other = other, base
+            cost = entries[base].posting
+            posting = entries[other].posting._replace(cost_amount=-cost.amount, cost_currency=cost.currency)
+            entries[other] = entries[other]._replace(posting=posting)
+        return entries
 
     def _match_account_name(self, cfg: dict):
         if not self.icfg.accounts:
@@ -322,7 +354,7 @@ class Importer(BaseImporter):
         for posting, trn in zip(postings, transactions, strict=False):
             if trn.meta.get("provider_category") == "EXCHANGE":
                 # Pair currency exchange transactions automatically
-                tx_lookup[posting] = trn.provider_transaction_id
+                tx_lookup[posting.key] = trn.provider_transaction_id
 
         return postings
 

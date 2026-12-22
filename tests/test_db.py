@@ -71,3 +71,20 @@ def test_amount(tmp_db: db.Connection):
         ]
 
     print(tmp_db)
+
+
+def test_lookup_separate_databases(tmp_path):
+    for name in ("a", "b"):
+        with db.connect(tmp_path / name).begin() as tx:
+            db.create_schema(tx)
+            account = tx.query(models.Account).lookup(name="Assets:Test")
+            assert tx.query(models.Account).one(id=account.id) == account
+            assert tx.query(models.Account).lookup(name="Assets:Test") == account
+
+
+def test_lookup_after_rollback(tmp_db: db.Connection):
+    tx = tmp_db.begin()
+    tx.query(models.Account).lookup(name="Assets:Test")
+    tx.rollback()
+    account = tx.query(models.Account).lookup(name="Assets:Test")
+    assert tx.query(models.Account).one(id=account.id) == account

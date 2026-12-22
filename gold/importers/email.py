@@ -267,8 +267,7 @@ class SimpleOrderParser:
         items = [Item(quantity=1, name=item_name, price=total, sold_by=seller)]
 
         if postage != "Free":
-            breakpoint()
-            pass  # TODO
+            raise ParseError(f"ebay postage not supported: {postage!r}")  # TODO
 
         matches = [m for m in re.findall(r"Total charged to (.+)\n(\S+)", text)]
         payments = [Payment(method=a, amount=utils.parse_value(b, "GBP")[0]) for a, b in matches]
@@ -313,8 +312,11 @@ class Importer(BaseImporter):
             model = Model.load_or_train(model_path, tx)  # cached
             if model is None:
                 return "Expenses:FIXME"
-            account_ids = model.predict(posting)
-            account = tx.query(models.Account).lookup(id=account_ids)
+            account_id = model.predict(posting)
+            account = tx.query(models.Account).first(id=account_id)
+            if account is None:  # the model may predate a journal rebuild
+                self.logger.warning("predicted missing account id %s for %s", account_id, posting)
+                return "Expenses:FIXME"
             self.logger.info("predicted: %s for %s", account.name, posting)
             return account.name
 

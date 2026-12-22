@@ -1,0 +1,66 @@
+from pathlib import Path
+
+import pytest
+from helpers import sample_posting
+
+from gold import checks, config, data, db, models
+from gold.__main__ import backup_and_replace, rebuild
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    return config.Config(data=tmp_path / "data", importers=[])
+
+
+def populate(cfg, balanced: bool):
+    journal = data.Journal.open(cfg)
+    with db.connect(cfg.data).begin() as tx:
+        db.create_schema(tx)
+        p1 = sample_posting(1)
+        p2 = sample_posting(2, cost_amount=-p1.cost_amount if balanced else p1.cost_amount)
+        entries = [data.AddPostingEntry(p, "Assets:Test", "yes") for p in (p1, p2)]
+        journal.log(tx, entries, "Entry", {})
+        assert checks.integrity(tx) is balanced
+    return journal
+
+
+def test_rebuild(cfg):
+    journal = populate(cfg, balanced=True)
+    (cfg.data / "csv.state").write_text("state")
+    rebuild(cfg, journal)
+    assert (cfg.data / "csv.state").read_text() == "state"
+    assert sorted(p.name for p in cfg.data.parent.iterdir()) == ["data", "data.backup"]
+    with db.connect(cfg.data).begin() as tx:
+        assert tx.query(models.Posting).count() == 2
+
+
+def test_rebuild_stops_on_failed_integrity(cfg):
+    journal = populate(cfg, balanced=False)
+    before = (cfg.data / "gold.db").stat().st_ino
+    with pytest.raises(SystemExit, match="Integrity checks failed"):
+        rebuild(cfg, journal)
+    assert (cfg.data / "gold.db").stat().st_ino == before
+    assert not cfg.data.with_suffix(".backup").exists()
+
+    rebuild(cfg, journal, force=True)
+    assert cfg.data.with_suffix(".backup").exists()
+
+
+@pytest.mark.parametrize("failing", ["data", "data.new"])
+def test_backup_and_replace_reverts(tmp_path, monkeypatch, failing):
+    for name in ("data", "data.backup", "new"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "gold.db").write_text(name)
+
+    rename = Path.rename
+
+    def fail(self, target):
+        if self.name == failing:
+            raise OSError("failed")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail)
+    with pytest.raises(OSError, match="failed"):
+        backup_and_replace(tmp_path / "data", tmp_path / "new")
+    assert (tmp_path / "data" / "gold.db").read_text() == "data"
+    assert (tmp_path / "data.backup" / "gold.db").read_text() == "data.backup"

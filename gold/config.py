@@ -1,6 +1,17 @@
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import field
 from pathlib import Path
+from typing import Any
+
+from pydantic import ConfigDict, ValidationError, field_validator
+from pydantic.dataclasses import dataclass as pydantic_dataclass
+
+# Reject unknown keys, to catch typos
+dataclass = pydantic_dataclass(config=ConfigDict(extra="forbid"))
+
+
+class ConfigError(Exception):
+    pass
 
 
 @dataclass
@@ -27,19 +38,21 @@ class Importer:
     module: str
     source: str
     account: str | None = None
-    accounts: dict | None = None
+    accounts: dict[str, str] | None = None
     archive: bool = False
     manual: bool = False
     csv: CSV | None = None
     api_key: str | None = None
 
-    def __post_init__(self):
-        self.csv = CSV(**self.csv) if self.csv else None
+    @field_validator("csv", mode="before")
+    @classmethod
+    def _empty_csv(cls, value: Any):
+        return value or None  # an empty table uses the importer's defaults
 
 
 @dataclass
 class Balance:
-    plugins: list[str]
+    plugins: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -57,23 +70,49 @@ class Truelayer:
 @dataclass
 class Config:
     importers: list[Importer]
-    truelayer: Truelayer | None
-    documents: Path = "documents"
-    data: Path = "data"
+    truelayer: Truelayer | None = None
+    documents: Path = Path("documents")
+    data: Path = Path("data")
     default_currency: str = "GBP"
-    balance: Balance = None
-    rules: list[Rule] = None
+    balance: Balance = field(default_factory=Balance)
+    rules: list[Rule] = field(default_factory=list)
 
-    def __post_init__(self):
-        self.balance = Balance(**self.balance) if self.balance else Balance([])
-        self.data = Path(self.data).expanduser()
-        self.documents = Path(self.documents).expanduser()
-        self.importers = [Importer(**p) for p in self.importers]
-        self.truelayer = Truelayer(**self.truelayer) if self.truelayer else None
-        self.rules = [Rule(name, cfg) for name, cfg in self.rules.items()] if self.rules else None
+    @field_validator("documents", "data")
+    @classmethod
+    def _expanduser(cls, value: Path):
+        return value.expanduser()
+
+    @field_validator("rules", mode="before")
+    @classmethod
+    def _named_rules(cls, value: Any):
+        # [rules.<name>] tables
+        if isinstance(value, dict):
+            return [{"name": name, "config": config} for name, config in value.items()]
+        return value
 
 
-def load():
-    path = Path("~/.config/gold/gold.toml").expanduser()
-    with path.open("rb") as f:
-        return Config(**tomllib.load(f))
+DEFAULT_PATH = Path("~/.config/gold/gold.toml")
+
+
+def load(path: Path = DEFAULT_PATH) -> Config:
+    path = path.expanduser()
+    try:
+        with path.open("rb") as f:
+            return Config(**tomllib.load(f))
+    except OSError as ex:
+        raise ConfigError(f"Unable to read config {path}: {ex.strerror}") from ex
+    except tomllib.TOMLDecodeError as ex:
+        raise ConfigError(f"Invalid TOML in {path}: {ex}") from ex
+    except ValidationError as ex:
+        # Leave out the input values, and the original exception that has them, as they may be secrets
+        errors = [f"  {'.'.join(map(str, e['loc']))}: {_message(e)}" for e in ex.errors()]
+        message = "\n".join([f"Invalid config {path}:", *errors])
+    raise ConfigError(message)
+
+
+def _message(error: dict) -> str:
+    if error["type"] == "unexpected_keyword_argument":
+        return "unknown setting"
+    if error["type"] in ("missing", "missing_argument"):
+        return "required setting is missing"
+    return error["msg"]

@@ -3,6 +3,7 @@ import asyncio
 import inspect
 import logging
 import shutil
+import sys
 import tempfile
 import webbrowser
 from collections.abc import Callable
@@ -90,13 +91,13 @@ class Commands:
         match args.journal:
             case "drop":
                 ids = expand_ids(args.id, len(journal))
-                rebuild(self.cfg, journal, lambda i, log: None if i in ids else log)
+                rebuild(self.cfg, journal, lambda i, log: None if i in ids else log, force=args.force)
 
             case "rebuild":
-                rebuild(self.cfg, journal)
+                rebuild(self.cfg, journal, force=args.force)
 
             case "rename":
-                rebuild(self.cfg, journal, partial(rename_account, old=args.old, new=args.new))
+                rebuild(self.cfg, journal, partial(rename_account, old=args.old, new=args.new), force=args.force)
 
             case "show":
                 ids = expand_ids(args.id, len(journal))
@@ -111,7 +112,9 @@ class Commands:
     def check(self, args):
         conn = db.connect(self.cfg.data)
         with conn.begin() as tx:
-            checks.integrity(tx)
+            ok = checks.integrity(tx)
+        if not ok:
+            sys.exit(1)
 
     def ui(self, args):
         app = GoldApp()
@@ -147,7 +150,7 @@ class Commands:
         journal_parser.set_defaults(func=self.journal)
         journal_subparsers = journal_parser.add_subparsers(dest="journal")
         journal_subparsers.add_parser("list")
-        journal_subparsers.add_parser("rebuild")
+        journal_rebuild_parser = journal_subparsers.add_parser("rebuild")
         journal_rename_parser = journal_subparsers.add_parser("rename")
         journal_rename_parser.add_argument("old")
         journal_rename_parser.add_argument("new")
@@ -155,6 +158,8 @@ class Commands:
         journal_show_parser.add_argument("id", nargs="*")
         journal_drop_parser = journal_subparsers.add_parser("drop")
         journal_drop_parser.add_argument("id", nargs="+")
+        for p in (journal_rebuild_parser, journal_rename_parser, journal_drop_parser):
+            p.add_argument("--force", action="store_true", help="replace the database even if integrity checks fail")
 
         web_parser = subparsers.add_parser("web")
         web_parser.set_defaults(func=self.web)
@@ -166,7 +171,10 @@ class Commands:
 
 
 def rebuild(
-    cfg: config.Config, journal: data.Journal, fn: Callable[[int, data.Log], data.Log | None] = lambda i, log: log
+    cfg: config.Config,
+    journal: data.Journal,
+    fn: Callable[[int, data.Log], data.Log | None] = lambda i, log: log,
+    force: bool = False,
 ):
     print("Checking existing integrity:")
     conn = db.connect(cfg.data)
@@ -194,7 +202,10 @@ def rebuild(
             new_tx.commit()
 
             print("Checking new integrity:")
-            checks.integrity(new_tx)
+            ok = checks.integrity(new_tx)
+
+        if not ok and not force:
+            sys.exit("Integrity checks failed: database left unchanged. Use --force to replace it anyway.")
 
         backup_and_replace(cfg.data, tempdir)
 
@@ -206,20 +217,36 @@ def backup_and_replace(old: Path, new: Path):
             continue
         shutil.copy(path, new)
 
-    # Backup old data directory
+    # Move alongside first, as this may be a slow copy between filesystems. Only renames are then
+    # needed to replace the data directory, which can be cleanly reverted.
+    staging_path = old.with_name(old.name + ".new")
+    if staging_path.exists():
+        shutil.rmtree(staging_path)
+    shutil.move(new, staging_path)
+
+    # Keep the previous backup until the data directory is replaced
     backup_path = old.with_suffix(".backup")
+    previous_path = old.with_name(old.name + ".backup.old")
     if backup_path.exists():
-        shutil.rmtree(backup_path)
-    old.rename(backup_path)
-    print(f"Backup saved at {backup_path}")
+        if previous_path.exists():
+            shutil.rmtree(previous_path)
+        backup_path.rename(previous_path)
 
     try:
-        # Replace data directory
-        shutil.move(new, old)
+        old.rename(backup_path)
+        staging_path.rename(old)
     except Exception as ex:
         print(f"Failed: {ex}")
-        print(f"Reverted backup to {old}")
-        backup_path.rename(old)
+        if not old.exists():
+            backup_path.rename(old)
+        if previous_path.exists():
+            previous_path.rename(backup_path)
+        print(f"Reverted to original {old}")
+        raise
+
+    print(f"Backup saved at {backup_path}")
+    if previous_path.exists():
+        shutil.rmtree(previous_path)
 
 
 def configure_logging(args):
@@ -230,7 +257,10 @@ def configure_logging(args):
 
 
 def main():
-    commands = Commands()
+    try:
+        commands = Commands()
+    except config.ConfigError as ex:
+        sys.exit(str(ex))
     parser = commands.create_parser()
     args = parser.parse_args()
     if args.func != commands.ui:  # UI configures the logging itself

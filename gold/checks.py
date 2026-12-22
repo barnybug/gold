@@ -1,16 +1,17 @@
 from . import db
 
 
-def _check(tx: db.Transaction, description: str, sql: str):
+def _check(tx: db.Transaction, description: str, sql: str) -> bool:
     tx.execute(sql)
     rows = tx.fetchall()
     if not rows:
         print(f"GOOD: {description}")
-        return
+        return True
     print(f"FAILED: {description}")
     for row in rows:
         row = " ".join(map(str, row))
         print(f"{description}: {row}")
+    return False
 
 
 def _count(tx: db.Transaction, table: str):
@@ -19,8 +20,10 @@ def _count(tx: db.Transaction, table: str):
     return tx.fetchone()[0]
 
 
-def integrity(tx: db.Transaction):
-    _check(
+def integrity(tx: db.Transaction) -> bool:
+    """Print the result of each check, returning whether they all passed."""
+    ok = True
+    ok &= _check(
         tx,
         "postings-accounts",
         """
@@ -32,7 +35,7 @@ WHERE a.id IS NULL
 """,
     )
 
-    _check(
+    ok &= _check(
         tx,
         "postings-transactions",
         """
@@ -44,7 +47,7 @@ WHERE p.transaction_id IS NOT NULL AND t.id IS NULL
 """,
     )
 
-    _check(
+    ok &= _check(
         tx,
         "transactions balance",
         """
@@ -56,7 +59,7 @@ HAVING CAST(SUM(cost_amount) AS INT) != 0
 """,
     )
 
-    _check(
+    ok &= _check(
         tx,
         "postings pre opened accounts",
         """
@@ -68,7 +71,7 @@ WHERE a.opened IS NOT NULL AND p.timestamp < a.opened
 """,
     )
 
-    _check(
+    ok &= _check(
         tx,
         "postings post closed accounts",
         """
@@ -80,7 +83,7 @@ WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
 """,
     )
 
-    _check(
+    ok &= _check(
         tx,
         "zero closing balance on Assets and Liabilities accounts",
         """
@@ -98,6 +101,7 @@ HAVING SUM(p.amount) != 0
     transactions = _count(tx, "transactions")
     accounts = _count(tx, "accounts")
     print(f"{postings} postings, {transactions} transactions, {accounts} accounts")
+    return ok
 
 
 def fix_unbalanced(tx: db.Transaction):

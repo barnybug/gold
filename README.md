@@ -143,8 +143,9 @@ gold journal rename Expenses:Food Expenses:Groceries
 gold journal rebuild          # replay the journal into a fresh database
 ```
 
-Before replacing the database, `rebuild`, `drop` and `rename` check it and
-keep a backup of the data directory next to it, at `<data>.backup`.
+Before replacing the database, `rebuild`, `drop` and `rename` check the new
+one and stop if any check fails (use `--force` to replace it anyway). They keep
+a backup of the data directory next to it, at `<data>.backup`.
 
 ### Keys in the UI
 

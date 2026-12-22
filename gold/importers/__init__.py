@@ -103,7 +103,8 @@ class Importer(abc.ABC):
 
     def refresh_due(self):
         if last_refresh := self.state.get("last_refresh"):
-            age = datetime.datetime.now() - last_refresh
+            # last_refresh is stored as naive UTC
+            age = datetime.datetime.now(datetime.UTC).replace(tzinfo=None) - last_refresh
             if age < datetime.timedelta(hours=8):
                 self.logger.info("Skipped: last refresh %s", last_refresh)
                 return False

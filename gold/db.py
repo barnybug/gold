@@ -160,19 +160,15 @@ class Query(Generic[T]):
     def having(self, having) -> "Query[T]":
         return replace(self, havings=having)
 
-    @cache  # noqa: B019
     def lookup(self, **kwargs) -> T:
+        """Find the matching record, creating it if missing.
+
+        Not cached: a cached record could be from another database, or have been rolled back.
+        """
         if result := self.first(**kwargs):
             return result
 
-        self.tx.insert(self.cls(id=None, **kwargs))
-        return self.cls(id=self.tx.lastrowid, **kwargs)
-
-    def __hash__(self) -> int:
-        return hash(self.cls) ^ hash(tuple(self.terms)) ^ hash(self.order) ^ hash(self.limits)
-
-    def __eq__(self, b) -> bool:
-        return self.cls == b.cls and self.terms == b.terms and self.order == b.order and self.limits == b.limits
+        return self.tx.insert(self.cls(id=None, **kwargs))
 
 
 @cache
@@ -287,10 +283,6 @@ class Transaction:
             self.rollback()
 
 
-def __init__(self, conn: sqlite3.Connection):
-    self.conn = conn
-
-
 def adapt_decimal(val):
     """Convert from Decimal to integer str for DB"""
     return int((val * 100).quantize(0))
@@ -394,6 +386,7 @@ CREATE TABLE IF NOT EXISTS assertions (
     currency TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS accounts_name ON accounts (name);
 CREATE UNIQUE INDEX IF NOT EXISTS postings_key ON postings (key);
 CREATE INDEX IF NOT EXISTS postings_transaction_id ON postings (transaction_id);
 CREATE VIEW IF NOT EXISTS pa AS
