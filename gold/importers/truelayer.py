@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-import aiohttp.web
 import httpx
 from rich.pretty import pretty_repr
 
@@ -463,6 +462,7 @@ class _OAuthManager:
 
     async def _request_code(self) -> str:
         """Get the code to redeem access token with regular OAuth flow."""
+        import aiohttp.web  # slow to import, and rarely needed
 
         done = asyncio.Event()
         state = secrets.token_urlsafe(16)

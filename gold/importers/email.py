@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Annotated, cast
 
 import dateutil.parser
-import openai
 from pydantic import AfterValidator, BaseModel
 from rich.pretty import pretty_repr
 
@@ -86,6 +85,8 @@ class LLMOrderParser:
         self.model = model or self.model
 
     async def call(self, prompt: str):
+        import openai  # slow to import, and only needed when there are emails to parse
+
         client = openai.AsyncOpenAI(
             base_url=self.base_url,
             api_key=self.api_key,

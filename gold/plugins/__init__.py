@@ -14,6 +14,9 @@ class BasePlugin(abc.ABC):
     def name(self) -> str:
         return self.__module__.rsplit(".", 1)[-1]
 
+    def warm_up(self):  # noqa: B027
+        """Do any slow imports ahead of the first prediction. Called from a background thread."""
+
     @abc.abstractmethod
     def predict(
         self,

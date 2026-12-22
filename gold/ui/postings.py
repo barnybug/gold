@@ -51,6 +51,7 @@ class PostingsTable(DataTable):
             row = max(len(self.postings) - 1, 0)
 
         with self.conn.begin() as tx:
+            self.accounts = {account.id: account for account in tx.query(models.Account)}
             rows = (self.posting_row(tx, posting, i) for i, posting in enumerate(self.postings))
             self.clear(True)
             self.setup_columns()
@@ -87,7 +88,7 @@ class PostingsTable(DataTable):
         def account_name(posting):
             if posting.account_id is None:
                 return ""
-            account = tx.query(models.Account).one(id=posting.account_id)
+            account = self.accounts[posting.account_id]
             if self.abbr_accounts:
                 return account.abbr
             return account.name

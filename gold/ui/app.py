@@ -384,7 +384,7 @@ class MainScreen(Screen):
                 tx.query(models.Posting)
                 .order_by("DATE(timestamp) DESC, transaction_id DESC, timestamp DESC")
                 # Ensure transactions on the same date are grouped together
-                .limit(2000)
+                .limit(500)
             )
             tree = self.query_one(AccountsTree)
             if account := tree.account_selected:
@@ -556,6 +556,9 @@ class GoldApp(App):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        # Set before mounting, as changing theme later means parsing the CSS again
+        self.register_theme(gold_theme)
+        self.theme = "gold"
         configure_logging()
         self.cfg = config.load()
         self.conn = db.connect(self.cfg.data)
@@ -572,8 +575,18 @@ class GoldApp(App):
         self.install_screen(ImportsScreen(self.importers, self.conn), "imports")
 
     def on_mount(self):
-        self.register_theme(gold_theme)
-        self.theme = "gold"
+        # Once the main screen is up, so that the balance screen opens promptly
+        self.set_timer(2, self.warm_up_plugins)
+
+    def warm_up_plugins(self):
+        def warm_up():
+            for plugin in self.plugins:
+                try:
+                    plugin.warm_up()
+                except Exception:
+                    logging.exception("Failed to warm up plugin %s", plugin.name)
+
+        self.run_worker(warm_up, name="warm_up", thread=True, exit_on_error=False)
 
     def compose(self) -> ComposeResult:
         self.push_screen(MainScreen(self.cfg, self.conn))

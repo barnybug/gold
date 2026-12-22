@@ -10,10 +10,8 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-import playwright
 from rich import print
 from rich.logging import RichHandler
-from textual_serve.server import Server
 
 from . import checks, config, data, db, utils
 from .ui.app import GoldApp
@@ -121,6 +119,8 @@ class Commands:
         app.run()
 
     def web(self, args):
+        from textual_serve.server import Server  # slow to import
+
         webbrowser.open("http://localhost:8000")
         server = Server("textual run gold.ui.app:GoldApp")
         server.serve()

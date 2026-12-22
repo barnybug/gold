@@ -4,17 +4,14 @@ from datetime import datetime, timedelta
 from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
-from typing import Any
-
-import joblib
-from sklearn.compose import ColumnTransformer
-from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.svm import LinearSVC
+from typing import TYPE_CHECKING, Any
 
 from .. import config, db, models
 from . import BasePlugin
+
+# joblib and sklearn take over a second to import, so are only imported when needed
+if TYPE_CHECKING:
+    from sklearn.pipeline import Pipeline
 
 logger = logging.getLogger("plugins.ml")
 
@@ -28,12 +25,14 @@ def transaction(query):
 class BaseModel:
     EXPIRY_DAYS = 30
 
-    def __init__(self, model: Pipeline):
+    def __init__(self, model: "Pipeline"):
         self.model = model
 
     @classmethod
     @cache
     def load(cls, path: Path):
+        import joblib
+
         model = joblib.load(path)
         return cls(model)
 
@@ -55,6 +54,12 @@ class BaseModel:
 
     @classmethod
     def create_model(cls):
+        from sklearn.compose import ColumnTransformer
+        from sklearn.feature_extraction.text import CountVectorizer
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        from sklearn.svm import LinearSVC
+
         pre = ColumnTransformer(
             [
                 ("text", CountVectorizer(), 0),
@@ -89,6 +94,8 @@ class BaseModel:
         return self._decode_y(y)
 
     def save_model(self, path):
+        import joblib
+
         joblib.dump(self.model, path)
 
     def _features(self, posting: models.Posting):
@@ -121,6 +128,13 @@ class Plugin(BasePlugin):
     def __init__(self, cfg: config.Config, imported_account_ids: Iterable[int] = ()):
         super().__init__(cfg, imported_account_ids)
         self.model = None
+
+    def warm_up(self):
+        import joblib  # noqa: F401
+        import sklearn.compose  # noqa: F401
+        import sklearn.feature_extraction.text  # noqa: F401
+        import sklearn.pipeline  # noqa: F401
+        import sklearn.svm  # noqa: F401
 
     def predict(
         self,
