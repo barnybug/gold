@@ -5,6 +5,4 @@ data.backup/
 .envrc
 page.html
 screenshot.png
-.devenv/
-.devenv.flake.nix
 mise.local.toml
