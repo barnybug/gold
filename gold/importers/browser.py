@@ -3,9 +3,9 @@ from pathlib import Path
 
 from playwright.async_api import Page, Playwright, TimeoutError, async_playwright
 
-from .. import config, data, db, models, rules, utils
+from .. import config, credentials, data, db, models, rules, utils
 from . import Importer as BaseImporter
-from . import bitwarden, csv
+from . import csv
 
 
 class BrowserImporter(BaseImporter):
@@ -44,8 +44,11 @@ class BrowserImporter(BaseImporter):
         raise NotImplementedError
 
     async def get_credentials(self, mfa=False):
-        session = bitwarden.authenticate()
-        return await bitwarden.credentials(session, f"{self.icfg.module} {self.icfg.source}", mfa=mfa)
+        plugin = credentials.load_plugin(self.cfg)
+        login = await plugin.get(f"{self.icfg.module} {self.icfg.source}", mfa=mfa)
+        if mfa:
+            return login.username, login.password, login.totp
+        return login.username, login.password
 
     async def load_cookies(self, context):
         if cookies := self.state.get("cookies"):

@@ -21,7 +21,7 @@ journal that the database can be rebuilt from at any time.
     - `truelayer`: UK Open Banking through [TrueLayer](https://truelayer.com/),
       covering current accounts, credit cards and pending transactions.
     - `ii`, `freetrade`, `fidelity`, `investengine`: brokers, scraped with
-      Playwright using logins kept in Bitwarden.
+      Playwright using logins kept in Bitwarden or Bramble.
     - `trading212`: Trading 212 through its API.
     - `email`: order confirmation emails (Amazon, eBay, Screwfix, and others)
       read from an mbox and itemised by an LLM. Messages can be archived once
@@ -68,6 +68,9 @@ default_currency = "GBP"
 
 [balance]
 plugins = ["similar", "ml", "pairings"]
+
+[credentials]
+plugin = "bitwarden"                # or "bramble"; where broker logins are kept
 
 # A bank's CSV export, matched by a glob
 [[importers]]
@@ -118,9 +121,15 @@ Notes:
   column it comes from. Leave the table out to use the default column
   guesses. `dayfirst`, `negate` and `skiprows` handle different date and
   sign conventions.
-- **Brokers**: browser importers look up their login in Bitwarden. The item
-  is found by searching for `"<module> <source>"`. Export `BW_SESSION`
-  (`export BW_SESSION=$(bw unlock --raw)`) before running imports.
+- **Brokers**: browser importers look up their login with the
+  `credentials` plugin. The entry should be named `"<module> <source>"`, such
+  as `ii alice`.
+    - `bitwarden` (the default) uses the `bw` CLI. Log in once with
+      `bw login`. A session in `BW_SESSION` is used if it's still current.
+    - `bramble` uses the `bramble` CLI and its selected vault. If gold
+      unlocks the vault, it locks it again on exit.
+
+  If the vault is locked, gold asks for its master password.
 - **TrueLayer**: the first import opens a browser to authorise access. The
   callback goes to `http://localhost:3000/callback`, so add that redirect URI
   to your TrueLayer app.

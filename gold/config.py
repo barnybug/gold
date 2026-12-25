@@ -56,6 +56,11 @@ class Balance:
 
 
 @dataclass
+class Credentials:
+    plugin: str = "bitwarden"
+
+
+@dataclass
 class Rule:
     name: str
     config: dict
@@ -75,6 +80,7 @@ class Config:
     data: Path = Path("data")
     default_currency: str = "GBP"
     balance: Balance = field(default_factory=Balance)
+    credentials: Credentials = field(default_factory=Credentials)
     rules: list[Rule] = field(default_factory=list)
 
     @field_validator("documents", "data")

@@ -18,7 +18,7 @@ from textual.widgets import (
     Label,
 )
 
-from .. import config, data, db, importers, models, utils
+from .. import config, credentials, data, db, importers, models, utils
 from ..utils import format_timestamp
 
 
@@ -122,6 +122,7 @@ class ImportsScreen(Screen):
         self.run_worker(self.import_run(imp), name="single_import", exit_on_error=False)
 
     async def import_run(self, imp):
+        credentials.unlocker.reset()
         try:
             await imp.run(self.conn, force=True)
         except Exception as ex:

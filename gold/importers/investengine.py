@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.async_api import Page, Playwright, TimeoutError, expect
 
 from .. import config, data, db, models, rules, utils
-from . import bitwarden, csv
+from . import csv
 from .browser import BrowserImporter
 
 # 2025-01-01T10:00,SIPP top up,Done,100,Payment Received,Cash Personal Pension

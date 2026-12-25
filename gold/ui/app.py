@@ -28,7 +28,7 @@ from textual.widgets import (
 from textual.widgets._tree import TreeNode
 from textual.widgets.tree import TreeNode
 
-from .. import balancing, config, data, db, importers, models, plugins, utils
+from .. import balancing, config, credentials, data, db, importers, models, plugins, utils
 from ..utils import Position
 from . import dialog, logs
 from .accounts import AccountsScreen
@@ -560,6 +560,7 @@ class GoldApp(App):
         self.register_theme(gold_theme)
         self.theme = "gold"
         configure_logging()
+        credentials.unlocker.ask = self.ask_password
         self.cfg = config.load()
         self.conn = db.connect(self.cfg.data)
         self.importers = importers.Manager(self.cfg)
@@ -593,12 +594,16 @@ class GoldApp(App):
         self.run_worker(self.import_run(force=False), name="imports", exit_on_error=False)
         return super().compose()
 
+    async def ask_password(self, question: str, error: str | None) -> str | None:
+        return await self.push_screen_wait(dialog.PasswordDialog(question, error))
+
     async def action_run_imports(self, force=True):
         # This command must run in a worker so the UI remains responsive.
         self.run_worker(self.import_run(force), name="imports", exit_on_error=False)
 
     async def import_run(self, force):
         self.sub_title = "Checking imports…"
+        credentials.unlocker.reset()
         stats = utils.ImportStats()
         failures = 0
         completed = 0

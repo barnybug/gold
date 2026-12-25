@@ -145,6 +145,38 @@ Dialog Button {
     width: 100%;
 }
 
+PasswordDialog #dialog {
+    padding: 1 2;
+    width: 60;
+    height: auto;
+    border: thick $background-lighten-3 80%;
+    background: $surface;
+}
+
+PasswordDialog #question {
+    width: 1fr;
+    text-style: bold;
+    content-align: center middle;
+    margin-bottom: 1;
+}
+
+PasswordDialog #error {
+    width: 1fr;
+    color: $text-error;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+PasswordDialog #actions {
+    grid-size: 2;
+    grid-gutter: 1 2;
+    height: 3;
+}
+
+PasswordDialog Button {
+    width: 100%;
+}
+
 AccountsScreen {
     overflow-y: hidden;
     align: center middle;
