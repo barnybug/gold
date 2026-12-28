@@ -1,33 +1,60 @@
 from datetime import datetime, timezone, UTC
 from decimal import Decimal
 
+import pytest
+
 from gold import db
 from gold import models
 
 
 def test_adapt_decimal():
-    assert db.adapt_decimal(Decimal("0.01")) == 1
-    assert db.adapt_decimal(Decimal("0.12")) == 12
-    assert db.adapt_decimal(Decimal("1.00")) == 100
-    assert db.adapt_decimal(Decimal("1.20")) == 120
-    assert db.adapt_decimal(Decimal("1.23")) == 123
-    assert db.adapt_decimal(Decimal("10.00")) == 1000
-    assert db.adapt_decimal(Decimal("12.34")) == 1234
+    assert db.adapt_decimal(Decimal("0.00000001")) == 1
+    assert db.adapt_decimal(Decimal("0.01")) == 1_000_000
+    assert db.adapt_decimal(Decimal("1.23")) == 123_000_000
+    assert db.adapt_decimal(Decimal("-12.34")) == -1_234_000_000
 
-    assert db.adapt_decimal(Decimal("123")) == 12300
-    assert db.adapt_decimal(Decimal("123.0")) == 12300
-    assert db.adapt_decimal(Decimal("123.00")) == 12300
+    assert db.adapt_decimal(Decimal("123")) == 12_300_000_000
+    assert db.adapt_decimal(Decimal("123.00")) == 12_300_000_000
 
-    assert db.adapt_decimal(Decimal("3967.949985")) == 396795
+    assert db.adapt_decimal(Decimal("3967.949985")) == 396_794_998_500
+    assert db.adapt_decimal(Decimal("0.123456789")) == 12_345_679
+
+    with pytest.raises(OverflowError):
+        db.adapt_decimal(Decimal("123456789012"))
 
 
-def test_convert_decimal():
-    assert str(db.convert_decimal(b"1")) == "0.01"
-    assert str(db.convert_decimal(b"12")) == "0.12"
-    assert str(db.convert_decimal(b"100")) == "1.00"
-    assert str(db.convert_decimal(b"120")) == "1.20"
-    assert str(db.convert_decimal(b"1000")) == "10.00"
-    assert str(db.convert_decimal(b"1234")) == "12.34"
+@pytest.mark.parametrize(
+    ["value", "expected"],
+    [
+        # at least 2 decimal places
+        ("0", "0.00"),
+        ("0.01", "0.01"),
+        ("1", "1.00"),
+        ("1.2", "1.20"),
+        ("-12.34", "-12.34"),
+        ("200", "200.00"),
+        # no more than needed
+        ("0.0042", "0.0042"),
+        ("-1.50000100", "-1.500001"),
+        ("0.12345678", "0.12345678"),
+        ("0.00000001", "0.00000001"),
+    ],
+)
+def test_convert_decimal(value, expected):
+    stored = str(db.adapt_decimal(Decimal(value))).encode()
+    assert f"{db.convert_decimal(stored):f}" == expected
+
+
+def test_schema_version(tmp_path):
+    with db.connect(tmp_path).begin() as tx:
+        db.create_schema(tx)
+    db.connect(tmp_path)
+
+    # Databases from before there were versions
+    with db.connect(tmp_path).begin() as tx:
+        tx.execute("PRAGMA user_version = 0")
+    with pytest.raises(db.SchemaVersionError, match="gold journal rebuild"):
+        db.connect(tmp_path)
 
 
 def test_amount(tmp_db: db.Connection):

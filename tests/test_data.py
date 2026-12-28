@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 
+from gold import checks
 from gold import data
 from gold import db
 from gold import models
@@ -92,3 +93,36 @@ def test_transaction_rolls_back_on_exception(tmp_db: db.Connection):
 
     with tmp_db.begin() as tx:
         assert tx.query(models.Account).first(name="Assets:Rollback") is None
+
+
+def test_fractional_shares_and_costs(tmp_db: db.Connection, tmp_journal: data.Journal):
+    """Quantities of shares are exact, but money is rounded to the penny so both sides balance"""
+    cost = Decimal("9.996543")  # quantity * unit price
+    asset = sample_posting(1)._replace(
+        amount=Decimal("0.00423456"), currency="ACME", cost_amount=cost, cost_currency="GBP"
+    )
+    cash = sample_posting(2)._replace(
+        amount=Decimal("-10.00"), currency="GBP", cost_amount=Decimal("-10.00"), cost_currency="GBP"
+    )
+    assertion = models.Assertion(None, asset.timestamp, None, asset.amount, asset.currency)
+    with tmp_db.begin() as tx:
+        entries = [
+            data.AddPostingEntry(asset, "Assets:Broker", "yes"),
+            data.AddPostingEntry(cash, "Assets:Broker", "yes"),
+            data.AddAssertionEntry(assertion, "Assets:Broker"),
+        ]
+        tmp_journal.log(tx, entries, "Buy", {})
+
+    with tmp_db.begin() as tx:
+        stored = tx.query(models.Posting).one(key=asset.key)
+        assert (stored.amount, stored.cost_amount) == (asset.amount, Decimal("10.00"))
+        assert tx.query(models.Assertion).one().amount == asset.amount
+        assert checks.integrity(tx)
+
+        updates = {"amount": Decimal("0.00423457"), "cost_amount": Decimal("10.001")}
+        tmp_journal.log(tx, [data.UpdatePostingEntry(asset.key, updates)], "Edit", {})
+        stored = tx.query(models.Posting).one(key=asset.key)
+        assert (stored.amount, stored.cost_amount) == (Decimal("0.00423457"), Decimal("10.00"))
+
+    # The journal keeps the original
+    assert next(iter(tmp_journal)).entries[0].posting.cost_amount == cost

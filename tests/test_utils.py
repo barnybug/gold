@@ -42,3 +42,16 @@ def test_position_sub():
 
     assert p1 - p2 == Position({"GBP": Decimal(-1)})
     assert p1 - p3 == Position({"GBP": Decimal(1), "USD": Decimal(-3)})
+
+
+@pytest.mark.parametrize(
+    ["amount", "currency", "expected"],
+    [
+        ("1.5", "GBP", "£1.50"),
+        ("-1.5", "GBP", "-£1.50"),
+        ("0.0042", "ACME", "0.0042 ACME"),
+        ("0.00000001", "ACME", "0.00000001 ACME"),
+    ],
+)
+def test_format_amount(amount, currency, expected):
+    assert utils.format_amount(Decimal(amount), currency) == expected

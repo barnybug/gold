@@ -46,6 +46,17 @@ def test_rebuild_stops_on_failed_integrity(cfg):
     assert cfg.data.with_suffix(".backup").exists()
 
 
+def test_rebuild_outdated_database(cfg):
+    journal = populate(cfg, balanced=True)
+    with db.connect(cfg.data).begin() as tx:
+        tx.execute("PRAGMA user_version = 0")
+    with pytest.raises(db.SchemaVersionError):
+        db.connect(cfg.data)
+    rebuild(cfg, journal)
+    with db.connect(cfg.data).begin() as tx:
+        assert tx.query(models.Posting).count() == 2
+
+
 @pytest.mark.parametrize("failing", ["data", "data.new"])
 def test_backup_and_replace_reverts(tmp_path, monkeypatch, failing):
     for name in ("data", "data.backup", "new"):

@@ -60,9 +60,11 @@ class Account:
 
 def build_account_tree(tx: db.Transaction, closed: bool):
     # sum totals
-    tx.execute("SELECT account_id, currency, SUM(amount) AS total FROM postings GROUP BY account_id, currency")
+    tx.execute(
+        'SELECT account_id, currency, SUM(amount) AS "total [decimalint]" FROM postings GROUP BY account_id, currency'
+    )
     positions = {
-        account_id: Position({currency: Decimal(total) / 100 for _, currency, total in group})
+        account_id: Position({currency: total for _, currency, total in group})
         for account_id, group in itertools.groupby(tx, lambda row: row[0])
     }
 
@@ -403,11 +405,11 @@ class MainScreen(Screen):
                 if re.fullmatch(r"[A-Z0-9]{3,}", text_filter):
                     filters.append(db.like("currency", f"{text_filter}%"))
                 try:
-                    number = Decimal(text_filter)
+                    number = db.adapt_decimal(Decimal(text_filter))
                     filters.append(db.eq("ABS(amount)", number))
                     filters.append(db.eq("ABS(cost_amount)", number))
-                except ArithmeticError:
-                    pass
+                except (ArithmeticError, ValueError):
+                    pass  # not a number, too large, or "nan"
                 q = q.filter(db.or_(*filters))
 
             if date_filter.display and (dr := date_filter.date_range):

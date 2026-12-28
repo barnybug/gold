@@ -87,7 +87,7 @@ WHERE a.closed IS NOT NULL AND p.timestamp > a.closed
         tx,
         "zero closing balance on Assets and Liabilities accounts",
         """
-SELECT a.name, SUM(p.amount)
+SELECT a.name, SUM(p.amount) AS "total [decimalint]", p.currency
 FROM postings p
 JOIN accounts a
 ON p.account_id=a.id

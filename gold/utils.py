@@ -57,12 +57,19 @@ CURRENCIES = {
 }
 
 
+def round_money(amount: Decimal, currency: str) -> Decimal:
+    """Round to the penny, unless it's a quantity of something else, such as shares."""
+    if currency in CURRENCIES:
+        return amount.quantize(Decimal("0.01"))
+    return amount
+
+
 def format_amount(amount: Decimal, currency: str):
     if symbol := CURRENCIES.get(currency):
         sign = "-" if amount.is_signed() else ""
         n = format(abs(amount), ".2f")
         return f"{sign}{symbol}{n}"
-    return f"{amount} {currency}"
+    return f"{amount:f} {currency}"  # not in scientific notation
 
 
 class Position(dict[str, Decimal]):

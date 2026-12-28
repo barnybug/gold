@@ -9,7 +9,7 @@ from typing import NamedTuple, Optional
 
 from rich.pretty import pretty_repr
 
-from . import config, db, models
+from . import config, db, models, utils
 
 
 def hash_key(*args: str) -> bytes:
@@ -53,6 +53,18 @@ def dedup_entries(tx: db.Transaction, entries: list):
     return entries
 
 
+def round_posting(posting: models.Posting) -> models.Posting:
+    """Round money to the penny, leaving units of anything else exact.
+
+    Some costs are calculated from a unit price, so have fractions of a penny. The other side of the
+    transaction does not, so wouldn't balance. The journal keeps the original amounts.
+    """
+    return posting._replace(
+        amount=utils.round_money(posting.amount, posting.currency),
+        cost_amount=utils.round_money(posting.cost_amount, posting.cost_currency),
+    )
+
+
 class AddPostingEntry(NamedTuple):
     posting: models.Posting
     account: str
@@ -74,7 +86,7 @@ class AddPostingEntry(NamedTuple):
         posting = posting._replace(account_id=account.id, transaction_id=transaction_id)
         if posting.cost_amount is None:
             posting = posting._replace(cost_amount=posting.amount, cost_currency=posting.currency)
-        return posting  # Batched by caller
+        return round_posting(posting)  # Batched by caller
 
 
 class UpdateTransactionEntry(NamedTuple):
@@ -121,8 +133,8 @@ class UpdatePostingEntry(NamedTuple):
             name = updates.pop("account")
             account = tx.query(models.Account).lookup(name=name)
             updates["account_id"] = account.id
-        posting = posting._replace(**updates)
-        return tx.update(posting, updates.keys())
+        posting = round_posting(posting._replace(**updates))
+        return tx.update(posting, updates.keys() | {"amount", "cost_amount"})
 
 
 class DeletePostingEntry(NamedTuple):
@@ -140,7 +152,8 @@ class AddAssertionEntry(NamedTuple):
     def apply(self, tx: db.Transaction, tx_lookup: dict):
         assertion = self.assertion
         account = tx.query(models.Account).lookup(name=self.account)
-        tx.insert(assertion._replace(account_id=account.id))
+        amount = utils.round_money(assertion.amount, assertion.currency)
+        tx.insert(assertion._replace(account_id=account.id, amount=amount))
         return 1
 
 

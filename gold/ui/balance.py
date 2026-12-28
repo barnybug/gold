@@ -83,7 +83,7 @@ class PostingEditor(Screen):
             yield Label("Description")
             yield Input(self.posting.description, id="description", classes="two")
             yield Label("Amount")
-            yield Input(str(self.posting.amount), id="amount", validators=Number())
+            yield Input(f"{self.posting.amount:f}", id="amount", validators=Number())
             yield Input(
                 self.posting.currency,
                 id="currency",
@@ -91,7 +91,7 @@ class PostingEditor(Screen):
                 validators=utils.CurrencyValidator(),
             )
             yield Label("Cost")
-            yield Input(str(self.posting.cost_amount), id="cost_amount", validators=Number())
+            yield Input(f"{self.posting.cost_amount:f}", id="cost_amount", validators=Number())
             yield Input(
                 self.posting.cost_currency,
                 id="cost_currency",

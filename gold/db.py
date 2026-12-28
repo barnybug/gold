@@ -33,6 +33,15 @@ class DuplicateKeyError(DBError):
     pass
 
 
+class SchemaVersionError(DBError):
+    pass
+
+
+# Increase when existing databases must be rebuilt from the journal:
+# 1: amounts are stored to 8 decimal places, rather than 2
+SCHEMA_VERSION = 1
+
+
 def eq(column: str, value):
     if value is None:
         return (f"{column} IS ?", [value])
@@ -283,18 +292,29 @@ class Transaction:
             self.rollback()
 
 
-def adapt_decimal(val):
-    """Convert from Decimal to integer str for DB"""
-    return int((val * 100).quantize(0))
+# Amounts are stored as integers, scaled to 8 decimal places. That is enough for fractional shares,
+# and leaves room in 64 bits for totals of up to 92 billion.
+DECIMAL_PLACES = 8
+
+
+def adapt_decimal(val: Decimal) -> int:
+    """Convert from Decimal to scaled integer for DB"""
+    ret = int(val.scaleb(DECIMAL_PLACES).quantize(0))
+    if abs(ret) >= 2**63:
+        raise OverflowError(f"{val} is too large to store")
+    return ret
 
 
 sqlite3.register_adapter(Decimal, adapt_decimal)
 
 
-def convert_decimal(val):
-    """Convert from db to Decimal object."""
-    # scaleb maintains sigfigs 200->2.00
-    return Decimal(val.decode("utf-8")).scaleb(-2)
+def convert_decimal(val: bytes) -> Decimal:
+    """Convert from scaled integer in DB to Decimal, with no more decimal places than needed, but at least 2."""
+    hundredths, remainder = divmod(int(val), 10 ** (DECIMAL_PLACES - 2))
+    if remainder == 0:
+        # scaleb maintains sigfigs 200->2.00
+        return Decimal(hundredths).scaleb(-2)
+    return Decimal(int(val)).scaleb(-DECIMAL_PLACES).normalize()
 
 
 sqlite3.register_converter("decimalint", convert_decimal)
@@ -342,10 +362,23 @@ def connect(path: Path) -> Connection:
         timeout=30,
         detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,
     )
+    check_schema_version(conn, db_path)
     return Connection(conn)
 
 
+def check_schema_version(conn: sqlite3.Connection, db_path: Path):
+    (tables,) = conn.execute("SELECT COUNT(1) FROM sqlite_master WHERE type='table'").fetchone()
+    (version,) = conn.execute("PRAGMA user_version").fetchone()
+    if tables and version != SCHEMA_VERSION:
+        conn.close()
+        raise SchemaVersionError(
+            f"{db_path} is schema version {version}, but this version of gold needs {SCHEMA_VERSION}. "
+            "Run `gold journal rebuild` to rebuild it from the journal."
+        )
+
+
 def create_schema(tx: Transaction):
+    tx.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     tx.cu.executescript(
         """
 CREATE TABLE IF NOT EXISTS accounts (

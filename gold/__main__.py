@@ -121,6 +121,7 @@ class Commands:
     def web(self, args):
         from textual_serve.server import Server  # slow to import
 
+        db.connect(self.cfg.data)  # fail now if it can't be opened, rather than in each browser session
         webbrowser.open("http://localhost:8000")
         server = Server("textual run gold.ui.app:GoldApp")
         server.serve()
@@ -177,9 +178,13 @@ def rebuild(
     force: bool = False,
 ):
     print("Checking existing integrity:")
-    conn = db.connect(cfg.data)
-    with conn.begin() as tx:
-        checks.integrity(tx)
+    try:
+        conn = db.connect(cfg.data)
+    except db.SchemaVersionError:
+        print("Skipped, as the database is from another version of gold")
+    else:
+        with conn.begin() as tx:
+            checks.integrity(tx)
 
     with tempfile.TemporaryDirectory() as tempdir:
         with db.connect(Path(tempdir)).begin() as new_tx:
@@ -265,7 +270,10 @@ def main():
     args = parser.parse_args()
     if args.func != commands.ui:  # UI configures the logging itself
         configure_logging(args)
-    args.func(args)
+    try:
+        args.func(args)
+    except db.SchemaVersionError as ex:
+        sys.exit(str(ex))
 
 
 if __name__ == "__main__":
