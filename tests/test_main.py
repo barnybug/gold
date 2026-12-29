@@ -4,7 +4,7 @@ import pytest
 from helpers import sample_posting
 
 from gold import checks, config, data, db, models
-from gold.__main__ import backup_and_replace, rebuild
+from gold.__main__ import Commands, backup_and_replace, rebuild
 
 
 @pytest.fixture
@@ -22,6 +22,37 @@ def populate(cfg, balanced: bool):
         journal.log(tx, entries, "Entry", {})
         assert checks.integrity(tx) is balanced
     return journal
+
+
+@pytest.fixture
+def run(cfg, monkeypatch):
+    def run(*argv):
+        monkeypatch.setattr(config, "load", lambda: cfg)
+        args = Commands().create_parser().parse_args(argv)
+        args.func(args)
+
+    return run
+
+
+def test_journal_list(cfg, run, capsys):
+    journal = data.Journal.open(cfg)
+    descriptions = ["First", "Not [bold]markup[/] " + "x" * 200]
+    for description in descriptions:
+        journal.log(None, [], description, {})
+    run("journal")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [f"{i:05d}: {log.timestamp}: {log.description}" for i, log in enumerate(journal)]
+
+
+def test_journal_show(cfg, run, capsys):
+    journal = data.Journal.open(cfg)
+    for key in (b"[/a]:Art:", b"[/b]", b"[/c]"):  # invalid as markup, and has an emoji code
+        journal.log(None, [data.DeletePostingEntry(key)], "Delete", {})
+    run("journal", "show", "0", "-1")
+    out = capsys.readouterr().out
+    assert "00000: " in out and "[/a]:Art:" in out
+    assert "00002: " in out and "[/c]" in out
+    assert "[/b]" not in out
 
 
 def test_rebuild(cfg):

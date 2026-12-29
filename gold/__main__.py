@@ -6,15 +6,14 @@ import shutil
 import sys
 import tempfile
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
 
-from rich import print
+from rich import get_console, print
 from rich.logging import RichHandler
 
 from . import checks, config, data, db, utils
-from .ui.app import GoldApp
 
 
 def expand_ids(ids: str, length: int):
@@ -63,6 +62,24 @@ def rename_account(i, log, old, new):
     return log
 
 
+def write_summaries(logs: Iterable[tuple[int, data.Log]]):
+    """Write a line for each journal entry.
+
+    Written directly, as rich's print takes seconds for thousands of lines, and descriptions may
+    contain [text] that it would treat as markup.
+    """
+    console = get_console()
+    colour = console.color_system and not console.no_color
+    cyan, green, reset = ("\x1b[1;36m", "\x1b[32m", "\x1b[0m") if colour else ("", "", "")
+    try:
+        sys.stdout.writelines(
+            f"{cyan}{i:05d}{reset}: {green}{log.timestamp}{reset}: {log.description}\n" for i, log in logs
+        )
+        sys.stdout.flush()
+    except BrokenPipeError:  # e.g. piped to head
+        console.on_broken_pipe()
+
+
 class Commands:
     def __init__(self):
         self.cfg = config.load()
@@ -98,14 +115,15 @@ class Commands:
                 rebuild(self.cfg, journal, partial(rename_account, old=args.old, new=args.new), force=args.force)
 
             case "show":
-                ids = expand_ids(args.id, len(journal))
-                for i, log in enumerate(journal):
+                logs = list(journal)
+                ids = expand_ids(args.id, len(logs))
+                for i, log in enumerate(logs):
                     if not ids or i in ids:
-                        print(f"{i:05d}: {log.timestamp}: {log.description}\n{log!r}")
+                        write_summaries([(i, log)])
+                        get_console().print(repr(log), markup=False, emoji=False)
 
             case _:
-                for i, log in enumerate(journal):
-                    print(f"{i:05d}: {log.timestamp}: {log.description}")
+                write_summaries(enumerate(journal))
 
     def check(self, args):
         conn = db.connect(self.cfg.data)
@@ -115,6 +133,8 @@ class Commands:
             sys.exit(1)
 
     def ui(self, args):
+        from .ui.app import GoldApp  # slow to import
+
         app = GoldApp()
         app.run()
 
