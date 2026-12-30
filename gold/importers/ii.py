@@ -27,13 +27,6 @@ class Importer(BrowserImporter):
         self.logger.info("Opening https://www.ii.co.uk/login")
         await page.goto("https://www.ii.co.uk/login", wait_until="domcontentloaded")
 
-        try:
-            # Check there's no cookie popup
-            await page.get_by_text("Accept all").click(timeout=2000)
-            self.logger.info("Accepted Cookies")
-        except TimeoutError:
-            pass
-
         self.logger.info("Logging in")
         # await page.get_by_role("button", name="Log in", exact=True).click()
         # await page.get_by_role("link", name="Log in", exact=True).click()
@@ -42,7 +35,13 @@ class Importer(BrowserImporter):
         email, password = await self.get_credentials()
 
         self.logger.info("Entering email")
-        await page.get_by_role("textbox", name="email").fill(email)
+        # fill() alone sets the value without any key presses, which ii's bot check can see
+        email_input = page.get_by_role("textbox", name="email")
+        await email_input.click()
+        await email_input.clear()
+        await email_input.press_sequentially(email, delay=60)
+        if await email_input.input_value() != email:
+            await email_input.fill(email)
         # <span> seems to intercept the checkbox, so avoiding for now.
         # await page.get_by_label("Remember me").check()
         # await page.get_by_role("checkbox", name="rememberMe").check()
@@ -55,6 +54,7 @@ class Importer(BrowserImporter):
         await expect(password_input.or_(summary).first).to_be_visible()
         if await password_input.is_visible():
             self.logger.info("Entering password")
+            # Don't type this: the page moves focus to the username as it loads, and key presses would follow it there
             await password_input.fill(password)
             self.logger.info("Log In")
             await page.get_by_role("button", name="Log In").click()

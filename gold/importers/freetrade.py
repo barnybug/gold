@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from playwright.async_api import Playwright, TimeoutError, expect
+from playwright.async_api import Page, Playwright, expect
 
 from .. import config, data, db, models, utils
 from . import csv
@@ -22,42 +22,16 @@ class Importer(BrowserImporter):
         self.logger.info("Opening https://web.freetrade.io/login")
         await page.goto("https://web.freetrade.io/login", wait_until="domcontentloaded")
 
-        email, password, mfa = await self.get_credentials(mfa=True)
+        # The browser profile may mean we're already logged in, or don't need MFA
+        email_input = page.get_by_test_id("email-input")
+        account_bar = page.get_by_test_id("account-bar")
+        await expect(email_input.or_(account_bar).first).to_be_visible(timeout=30_000)
+        if await email_input.is_visible():
+            await self._log_in(page)
+        else:
+            self.logger.info("Already logged in")
 
-        try:
-            # Check there's no cookie popup
-            await page.get_by_text("Accept all").click(timeout=5000)
-            self.logger.info("Accepted Cookies")
-        except TimeoutError:
-            pass
-
-        self.logger.info("Logging in")
-
-        self.logger.info("Entering email")
-        await page.get_by_test_id("email-input").fill(email)
-        await page.get_by_role("button", name="Continue").click()
-        # Password may not be required on an existing session
-        password_input = page.get_by_test_id("password-input").locator("visible=true")
-        summary = page.get_by_text("Summary").locator("visible=true")
-
-        await expect(password_input.or_(summary).first).to_be_visible()
-        if await password_input.is_visible():
-            self.logger.info("Entering password")
-            await password_input.fill(password)
-            self.logger.info("Log In")
-            await page.get_by_role("button", name="Log In").click()
-
-        self.logger.info("Entering MFA")
-        await expect(page.get_by_test_id("mfa-code-input").first).to_be_visible()
-        inp = page.get_by_test_id("mfa-code-input").first
-        await inp.press_sequentially(mfa)
-        # inputs = await page.get_by_test_id("mfa-code-input").all()
-        # for inp, digit in zip(inputs, mfa, strict=True):
-        #     await inp.fill(digit)
-        #     await asyncio.sleep(1)
-        await page.get_by_role("button", name="Continue").click()
-
-        await expect(page.get_by_test_id("account-bar")).to_be_visible(timeout=10_000)
+        await expect(account_bar).to_be_visible(timeout=10_000)
 
         self.logger.info("Getting account balances")
 
@@ -107,6 +81,35 @@ class Importer(BrowserImporter):
 
         self._save_state(refreshed=True)
         return stats
+
+    async def _log_in(self, page: Page):
+        email, password, mfa = await self.get_credentials(mfa=True)
+        self.logger.info("Logging in")
+        self.logger.info("Entering email")
+        await page.get_by_test_id("email-input").fill(email)
+        await page.get_by_role("button", name="Continue").click()
+        # Password may not be required on an existing session
+        password_input = page.get_by_test_id("password-input").locator("visible=true")
+        summary = page.get_by_text("Summary").locator("visible=true")
+
+        await expect(password_input.or_(summary).first).to_be_visible()
+        if await password_input.is_visible():
+            self.logger.info("Entering password")
+            await password_input.fill(password)
+            self.logger.info("Log In")
+            await page.get_by_role("button", name="Log In").click()
+
+        inp = page.get_by_test_id("mfa-code-input").first
+        await expect(inp.or_(page.get_by_test_id("account-bar")).first).to_be_visible()
+        if not await inp.is_visible():
+            return
+        self.logger.info("Entering MFA")
+        await inp.press_sequentially(mfa)
+        # inputs = await page.get_by_test_id("mfa-code-input").all()
+        # for inp, digit in zip(inputs, mfa, strict=True):
+        #     await inp.fill(digit)
+        #     await asyncio.sleep(1)
+        await page.get_by_role("button", name="Continue").click()
 
     def _process(self, tx, filename: Path, account_name: str):
         icfg = config.Importer(

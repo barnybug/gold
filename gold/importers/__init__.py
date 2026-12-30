@@ -70,10 +70,7 @@ class Importer(abc.ABC):
 
         self.logger = logging.getLogger(self.id)
         self.state_path = cfg.data / f"{self.id}.state"
-        if self.state_path.exists():
-            self._load_state()
-        else:
-            self.state = {}
+        self._load_state()
 
     @property
     def id(self):
@@ -92,6 +89,9 @@ class Importer(abc.ABC):
         return []
 
     def _load_state(self):
+        if not self.state_path.exists():
+            self.state = {}
+            return
         with self.state_path.open("rb") as f:
             self.state = pickle.load(f)  # noqa
 

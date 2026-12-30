@@ -130,6 +130,10 @@ Notes:
       unlocks the vault, it locks it again on exit.
 
   If the vault is locked, gold asks for its master password.
+
+  Each one keeps a browser profile in `~/.local/share/gold/browser`, so that
+  the broker sees the same browser each time. Profiles hold login sessions, so
+  keep them private. Delete one to start afresh.
 - **TrueLayer**: the first import opens a browser to authorise access. The
   callback goes to `http://localhost:3000/callback`, so add that redirect URI
   to your TrueLayer app.

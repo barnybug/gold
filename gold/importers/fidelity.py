@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from playwright.async_api import Playwright, TimeoutError, expect
+from playwright.async_api import Locator, Playwright, TimeoutError, expect
 
 from gold import utils
 
@@ -21,17 +21,10 @@ class Importer(BrowserImporter):
         self.logger.info("Opening https://www.fidelity.co.uk")
         await page.goto("https://www.fidelity.co.uk", wait_until="domcontentloaded")
 
-        try:
-            # Check there's no cookie popup
-            await page.get_by_label("Accept all").click(timeout=1000)
-            self.logger.info("Accepted Cookies")
-        except TimeoutError:
-            pass
-
-        log_in = page.get_by_text("Log in").locator("visible=true")
+        log_in = page.get_by_text("Log in").locator("visible=true").first
         back_to_accounts = page.get_by_label("Back to account summary").locator("visible=true")
 
-        await expect(log_in.or_(back_to_accounts).first).to_be_visible()
+        await expect(log_in.or_(back_to_accounts).first).to_be_visible(timeout=30_000)
         if await log_in.is_visible():
             self.logger.info("Logging in")
             await log_in.click()
@@ -119,6 +112,14 @@ class Importer(BrowserImporter):
             dest.unlink()
 
         return stats
+
+    async def _accept_cookies(self, button: Locator):
+        # Accepting reloads the page. Wait for that, as until then "Log in" comes and goes.
+        try:
+            async with button.page.expect_navigation(timeout=5000):
+                await super()._accept_cookies(button)
+        except TimeoutError:
+            pass
 
     def _process(self, tx, filename: Path, account_name: str):
         icfg = config.Importer(

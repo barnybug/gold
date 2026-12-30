@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from playwright.async_api import Page, Playwright, TimeoutError, expect
+from playwright.async_api import Page, Playwright, expect
 
 from .. import config, data, db, models, rules, utils
 from . import csv
@@ -39,20 +39,20 @@ class Importer(BrowserImporter):
         self.logger.info("Opening https://investengine.com/login/")
         await page.goto("https://investengine.com/login/")
 
-        try:
-            # Accept cookies
-            await page.get_by_role("button", name="Accept all").click(timeout=500)
-        except TimeoutError:
-            pass
-
-        email, password = await self.get_credentials()
-        self.logger.info("Logging in")
-        await page.get_by_test_id("loginIdentifierField").fill(email)
-        await page.get_by_test_id("loginPasswordField").fill(password)
-        await page.get_by_role("button", name="Login").click()
-        # TODO: 2FA
-        self.logger.info("Opening dashboard")
-        await page.wait_for_url("https://investengine.com/dashboard/", timeout=120_000)
+        # The browser profile may mean we're already logged in
+        login_field = page.get_by_test_id("loginIdentifierField")
+        await expect(login_field.or_(page.locator("[data-portfolio-id]")).first).to_be_visible(timeout=30_000)
+        if await login_field.is_visible():
+            email, password = await self.get_credentials()
+            self.logger.info("Logging in")
+            await login_field.fill(email)
+            await page.get_by_test_id("loginPasswordField").fill(password)
+            await page.get_by_role("button", name="Log in", exact=True).click()
+            # TODO: 2FA
+            self.logger.info("Opening dashboard")
+            await page.wait_for_url("https://investengine.com/dashboard/", timeout=120_000)
+        else:
+            self.logger.info("Already logged in")
         await asyncio.sleep(3.0)  # wait for dynamic content to load
 
         # Fetch all portfolio ids
