@@ -133,8 +133,8 @@ Notes:
 - **TrueLayer**: the first import opens a browser to authorise access. The
   callback goes to `http://localhost:3000/callback`, so add that redirect URI
   to your TrueLayer app.
-- **Email and LLMs**: the email importer needs `OPENAI_API_KEY` set. Each
-  email's text is sent to that API to be parsed.
+- **Email and LLMs**: the email importer needs `OPENROUTER_API_KEY` set.
+  Each email's text is sent to OpenRouter to be parsed.
 - **Automatic imports**: set `manual = true` on an importer to leave it out
   of "Run imports" in the UI.
 
@@ -178,8 +178,8 @@ uv run pytest
 uv run ruff check
 ```
 
-The email parsing tests call the OpenAI API and need `OPENAI_API_KEY`. To
-skip them, add `--ignore=tests/importers/test_email.py`.
+The email parsing tests call the OpenRouter API and need
+`OPENROUTER_API_KEY`. To skip them, add `--ignore=tests/importers/test_email.py`.
 
 ## License
 

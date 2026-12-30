@@ -20,8 +20,6 @@ from ..importers import Importer as BaseImporter
 from ..plugins import ml
 from . import html
 
-MODEL = "gpt-5.6-luna"
-
 
 def decimal_fixup(f: float) -> Decimal:
     # For the purposes of the schema these are floats to ensure gpt-3.5 produces valid numbers, actually Decimals
@@ -139,13 +137,13 @@ def payee(from_address: str) -> str:
 
 class OpenAIOrderParser(LLMOrderParser):
     api_key_env = "OPENAI_API_KEY"
-    model = MODEL
+    model = "gpt-5.6-luna"
 
 
 class OpenrouterOrderParser(LLMOrderParser):
     base_url = "https://openrouter.ai/api/v1"
     api_key_env = "OPENROUTER_API_KEY"
-    model = "arcee-ai/trinity-mini:free"
+    model = "openai/gpt-5.6-luna"
 
 
 class SimpleOrderParser:
@@ -347,7 +345,8 @@ class Importer(BaseImporter):
         """
         mbox = mailbox.mbox(path)
         # parser = SimpleOrderParser()
-        parser = OpenAIOrderParser()
+        # parser = OpenAIOrderParser()
+        parser = OpenrouterOrderParser()
         parsed_by_digest: dict[bytes, bool] = {}
         for key, message in mbox.iteritems():
             subject = message["Subject"]
