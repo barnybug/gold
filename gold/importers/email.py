@@ -109,6 +109,10 @@ class LLMOrderParser:
         prompt = f"""
 Extract the order from the following email.
 
+Some retailers list a product code and quantity before the item name. Leave these
+out of the name, eg "65125 x 1 Gate Bolt" is named "Gate Bolt". Otherwise copy names
+in full, exactly as written, including any numbers at the end, eg "Level 1-23-456".
+
 Email:
 {text}
 """
