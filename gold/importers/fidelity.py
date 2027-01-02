@@ -163,7 +163,8 @@ class CSVImporter(csv.Importer):
         investment_name = row[header.required("Investments")]
         symbol = utils.NAME_TO_SYMBOL[investment_name]
 
-        units = Decimal(row[header.required("Quantity")])
+        # Quantity is always positive, but Amount is negative for a sale
+        units = Decimal(row[header.required("Quantity")]).copy_sign(posting.amount)
         # Pair: asset + cash
         asset = models.Posting(
             id=None,
